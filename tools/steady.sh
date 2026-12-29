@@ -6,7 +6,7 @@ shift
 lane=${LANE:-$HOME/.local/state/fabrolia/r341/run.sh}
 rig=${C2ME_RIG:-$HOME/.local/state/c2me-rig}
 stock=${OWNER_MODS:-$root/.deps/owner}
-pack=${PACKS:-/mnt/data/projects/packs}
+pack=${PACKS:-packs}
 overclocked=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.0.jar}
 base="$root/.deps/c2me.jar,$root/.deps/scalablelux.jar,$overclocked"
 support=$(printf '%s' "$stock"/fabric-api-*.jar)
