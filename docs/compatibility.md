@@ -18,4 +18,6 @@ The 142-jar test pack started and saved, but Fabrolia logged that FastUtil's `Ob
 
 Run `./gradlew build` with Java 25, CMake, Clang, LLVM and lld. The server comparisons in `tools/` need the separate C2ME test rig and an accepted Minecraft EULA. Set `C2ME_RIG`, `PACKS` and `LANE` to your local paths. `tools/parity.sh OUTPUT` compares terrain, features, lighting and reloads. Give each run a new output directory.
 
+Before releasing, run `tools/first-start.py OUTPUT --server FABRIC_SERVER --jar RELEASE_JAR`. This starts each of the five setups with no config directory, generates and saves 289 chunks, then checks them again after restart. Keep server mods' optional service ports free while the matrix runs.
+
 For a pack comparison run `tools/check.py --ordered --density --lux --pack-dir "$PACKS/worldgen/mods" --heap 6144 --out OUTPUT` with and without `--baseline`. Compare `features.tsv`, `checksums.tsv`, `complete.tsv` and `density.bin` under `world-1`. A separate `--draws` run records feature random bits in the first chunk. The trace changes the random source method, so the carver shortcut switches off for that run.

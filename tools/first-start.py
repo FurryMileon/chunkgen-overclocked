@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import re
+import shutil
+import socket
+import subprocess
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ('c2me', 'lux', 'worldgen', 'big', 'owner')
+LOCAL_MODS = ('c2me-', 'scalablelux-', 'chunkgen-overclocked-')
+FIRST_CHUNK = 4096
+EDGE = 17
+CHUNKS = {(x, z) for x in range(FIRST_CHUNK, FIRST_CHUNK + EDGE)
+          for z in range(FIRST_CHUNK, FIRST_CHUNK + EDGE)}
+LOADED = re.compile(r'\[Server\] chunkgen-smoke (\d+) (\d+)')
+
+
+def prepare(args, label, directory):
+    directory.mkdir()
+    for item in ('fabric-server-launch.jar', 'fabric-server-launcher.properties',
+                 'minecraft_server.26.4.1.jar', 'libraries', 'versions'):
+        path = args.server / item
+        if path.is_dir():
+            shutil.copytree(path, directory / item)
+        else:
+            shutil.copy2(path, directory / item)
+    shutil.copy2(args.server / 'eula.txt', directory / 'eula.txt')
+    mods = directory / 'mods'
+    mods.mkdir()
+    jars = [args.jar, ROOT / '.deps/c2me.jar']
+    if label != 'c2me':
+        jars.append(ROOT / '.deps/scalablelux.jar')
+    packs = {'worldgen': args.packs / 'worldgen/mods', 'big': args.packs / 'big/mods', 'owner': args.owner_mods}
+    if label in packs:
+        pack = packs[label]
+        if not pack.is_dir():
+            raise FileNotFoundError(pack)
+        jars.extend(path for path in pack.glob('*.jar') if not path.name.lower().startswith(LOCAL_MODS))
+    for jar in jars:
+        shutil.copy2(jar, mods / jar.name)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    (directory / 'server.properties').write_text(
+        f'server-ip=127.0.0.1\nserver-port={port}\nlevel-seed=20261212\n'
+        'pause-when-empty-seconds=-1\nview-distance=4\nsimulation-distance=4\nmax-tick-time=120000\n')
+
+
+def start(args, directory, number):
+    log = directory / f'start-{number}.log'
+    java = ['java', '-Xms256m', f'-Xmx{args.heap}m', '--enable-native-access=ALL-UNNAMED',
+            '-jar', 'fabric-server-launch.jar', 'nogui']
+    if args.cpus:
+        java = ['taskset', '-c', args.cpus, *java]
+    deadline = time.monotonic() + args.timeout
+    environment = os.environ.copy()
+    for option in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'):
+        environment.pop(option, None)
+    with log.open('w') as output, log.open(errors='replace') as reader, subprocess.Popen(
+        java, cwd=directory, env=environment, stdin=subprocess.PIPE, text=True, stdout=output, stderr=subprocess.STDOUT
+    ) as server:
+        def send(commands):
+            server.stdin.write('\n'.join(commands) + '\n')
+            server.stdin.flush()
+
+        def until(marker):
+            while time.monotonic() < deadline:
+                for line in reader:
+                    if ('MixinTargetAlreadyLoadedException' in line or 'Mixin apply failed' in line
+                            or 'FAILED TO BIND TO PORT' in line):
+                        raise RuntimeError(line.strip())
+                    if marker in line:
+                        return
+                    yield line
+                if server.poll() is not None:
+                    raise RuntimeError(f'Server exited with {server.returncode}, waiting for {marker!r}')
+                time.sleep(.1)
+            raise TimeoutError(f'Timed out waiting for {marker!r}')
+
+        try:
+            for _ in until('Done ('):
+                pass
+            if number == 1:
+                start_block = FIRST_CHUNK * 16
+                end_block = (FIRST_CHUNK + EDGE - 1) * 16
+                split = (FIRST_CHUNK + EDGE // 2) * 16
+                send([f'forceload add {start_block} {start_block} {end_block} {split - 16}',
+                      f'forceload add {start_block} {split} {end_block} {end_block}'])
+            pending = CHUNKS.copy()
+            while pending:
+                send([*(f'execute if loaded {x * 16} 64 {z * 16} run say chunkgen-smoke {x} {z}'
+                        for x, z in sorted(pending)), 'say chunkgen-smoke sampled'])
+                for line in until('[Server] chunkgen-smoke sampled'):
+                    match = LOADED.search(line)
+                    if match:
+                        pending.discard(tuple(map(int, match.groups())))
+                if pending:
+                    time.sleep(.4)
+            send(['save-all flush'])
+            for _ in until('Saved the game'):
+                pass
+            send(['stop'])
+            if server.wait(timeout=max(1, deadline - time.monotonic())):
+                raise RuntimeError(f'Server exit code {server.returncode}')
+        except BaseException:
+            server.kill()
+            raise
+    for line in log.read_text(errors='replace').splitlines():
+        if 'Global Executor Parallelism:' in line:
+            print(line.split('Global Executor Parallelism:', 1)[1].strip(), flush=True)
+    with (directory / 'config/c2me.toml').open('rb') as stream:
+        if tomllib.load(stream)['globalExecutorParallelism'] != 'default':
+            raise AssertionError('Default C2ME worker setting was persisted as an override')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Check 289 FULL chunks on fresh installs and after restarting.')
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--server', type=Path, required=True, help='Fabric 26.4.1 server install with an accepted EULA')
+    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.0.1.jar')))
+    parser.add_argument('--packs', type=Path, default=Path(os.getenv('PACKS', ROOT.parent / 'packs')))
+    parser.add_argument('--owner-mods', type=Path, default=Path(os.getenv('OWNER_MODS', Path.home() /
+                        '.local/share/atlauncher/servers/Minecraft2641withFabric/mods')))
+    parser.add_argument('--case', choices=CASES, action='append')
+    parser.add_argument('--heap', type=int, default=4096, help='Maximum JVM heap in MiB')
+    parser.add_argument('--cpus', help='Linux CPU list for taskset')
+    parser.add_argument('--timeout', type=int, default=150, help='Seconds per server start')
+    args = parser.parse_args()
+    if 'eula=true' not in (args.server / 'eula.txt').read_text().splitlines():
+        parser.error('--server must contain an accepted eula.txt')
+    args.output.mkdir(parents=True, exist_ok=True)
+    failed = False
+    for label in args.case or CASES:
+        directory = args.output / label
+        try:
+            prepare(args, label, directory)
+            for number in (1, 2):
+                start(args, directory, number)
+                print(f'{label}: start {number}, {len(CHUNKS)} chunks, clean stop', flush=True)
+        except (OSError, RuntimeError, ValueError, AssertionError, subprocess.TimeoutExpired) as error:
+            print(f'{label}: {error}; see {directory}/start-*.log', flush=True)
+            failed = True
+    raise SystemExit(int(failed))
+
+
+if __name__ == '__main__':
+    main()
