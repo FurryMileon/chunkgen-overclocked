@@ -44,41 +44,45 @@ public class NativeLoader {
 
     private static final Arena arena = Arena.ofAuto();
     public static final SymbolLookup lookup;
-    public static final Linker linker = Linker.nativeLinker();
+    public static final Linker linker;
     public static final ISATarget currentMachineTarget;
 
     static {
         String libName = String.format("%s-%s-%s", NORMALIZED_OS, NORMALIZED_ARCH, System.mapLibraryName("chunkgen-overclocked"));
-        lookup = load0(libName);
-        if (lookup == null) {
-            currentMachineTarget = null;
-        } else {
+        var library = load0(libName);
+        Linker nativeLinker = null;
+        ISATarget target = null;
+        if (library != null) {
             try {
+                nativeLinker = Linker.nativeLinker();
                 LOGGER.info("Attempting to call native library. If your game crashes right after this point, native acceleration may not be available for your system.");
-                int level = (int) linker.downcallHandle(
-                        lookup.find("c2me_natives_get_system_isa").get(),
-                        FunctionDescriptor.of(
-                                ValueLayout.JAVA_INT,
-                                ValueLayout.JAVA_BOOLEAN
-                        )
+                int level = (int) nativeLinker.downcallHandle(
+                        library.find("c2me_natives_get_system_isa").get(),
+                        FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_BOOLEAN)
                 ).invokeExact(C2meSettings.allowWideVectors());
-                ISATarget target = (ISATarget) ISATarget.getInstance().getEnumConstants()[level];
-                while (!target.isNativelySupported()) target = (ISATarget) ISATarget.getInstance().getEnumConstants()[target.ordinal() - 1];
-                currentMachineTarget = target;
-                LOGGER.info("Detected maximum supported ISA target: {}", currentMachineTarget);
-                lookup.find("c2me_natives_pack_nibbles" + currentMachineTarget.getSuffix()).ifPresent(address ->
-                        NibblePacker.provider = new NibblePacker(linker.downcallHandle(address,
-                                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
-                                        ValueLayout.ADDRESS), Linker.Option.critical(true))));
-                try {
-                    var compressors = new NativeRegionDeflater.Pool(lookup, linker);
-                    com.ishland.c2me.base.common.RegionDeflater.provider = compressors::acquire;
-                } catch (Throwable failure) {
-                    if (failure instanceof VirtualMachineError error) throw error;
-                    LOGGER.warn("Native region compressor unavailable, keeping the game codec", failure);
-                }
-            } catch (Throwable e) {
-                throw new RuntimeException(e);
+                var targets = ISATarget.getInstance().getEnumConstants();
+                while (!((ISATarget) targets[level]).isNativelySupported()) level--;
+                target = (ISATarget) targets[level];
+            } catch (Throwable error) {
+                if (error instanceof VirtualMachineError fatal) throw fatal;
+                LOGGER.warn("Cannot initialize native acceleration, keeping the C2ME implementation", error);
+            }
+        }
+        lookup = target == null ? null : library;
+        linker = target == null ? null : nativeLinker;
+        currentMachineTarget = target;
+        if (target != null) {
+            LOGGER.info("Detected maximum supported ISA target: {}", target);
+            lookup.find("c2me_natives_pack_nibbles" + target.getSuffix()).ifPresent(address ->
+                    NibblePacker.provider = new NibblePacker(linker.downcallHandle(address,
+                            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                                    ValueLayout.ADDRESS), Linker.Option.critical(true))));
+            try {
+                var compressors = new NativeRegionDeflater.Pool(lookup, linker);
+                com.ishland.c2me.base.common.RegionDeflater.provider = compressors::acquire;
+            } catch (Throwable failure) {
+                if (failure instanceof VirtualMachineError error) throw error;
+                LOGGER.warn("Native region compressor unavailable, keeping the game codec", failure);
             }
         }
     }
@@ -99,7 +103,7 @@ public class NativeLoader {
             }
             final Path tempFile;
             if (Boolean.getBoolean("vectorizedgen.preserveNative")) {
-                tempFile = Path.of(".", libName);
+                tempFile = Path.of(libName).toAbsolutePath();
             } else {
                 tempFile = Files.createTempFile(null, libName);
                 tempFile.toFile().deleteOnExit();

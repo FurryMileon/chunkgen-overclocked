@@ -31,14 +31,14 @@ public final class Suspensions {
         String prefix = "io.github.furrymileon.overclocked.mixin.";
         if (!mixin.startsWith(prefix)) return;
         String name = mixin.substring(prefix.length());
-        for (var status : Overclocked.REGISTRY.statuses()) {
+        for (var status : Overclocked.registry().statuses()) {
             if (status.group().mixins().contains(name)) record(status.group().id(), reason);
         }
     }
 
     public static synchronized void record(String id, String reason) {
         if (failures.containsKey(id)) return;
-        for (var status : Overclocked.REGISTRY.statuses()) {
+        for (var status : Overclocked.registry().statuses()) {
             if (status.group().id().equals(id) && status.state() == Registry.State.ON) {
                 failures.put(id, new Registry.Status(status.group(), Registry.State.SUSPENDED, reason));
                 pending++;

@@ -1,6 +1,7 @@
 package io.github.furrymileon.overclocked;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -8,10 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Predicate;
 
 final class Registry {
     record Group(String id, String mod, String version, String marker, List<String> mixins,
-                 List<String> cancel, Map<String, String> hashes, String cost) {}
+                 List<String> cancel, Map<String, String> hashes, String cost, List<String> mixinTargets) {}
     enum State { ON, OFF, SUSPENDED }
     record Status(Group group, State state, String reason) {}
 
@@ -29,21 +31,51 @@ final class Registry {
     Registry(Group[] groups, Installation installed, Properties switches) {
         for (var group : groups) {
             Status status = check(group, installed, switches);
-            if (status.state == State.ON && group.id.equals("lithium.terrain-counts") && !enabled("c2me.terrain")) {
-                status = new Status(group, State.OFF, "requires terrain spans");
-            }
-            if (status.state == State.ON && group.id.equals("lithostitched.density-volumes") && !enabled("c2me.dfc")) {
-                status = new Status(group, State.OFF, "requires the density compiler");
-            }
-            if (status.state == State.ON && group.id.equals("terrablender.material-sequences") && !enabled("c2me.surface")) {
-                status = new Status(group, State.OFF, "requires the surface compiler");
-            }
             if (statuses.putIfAbsent(group.id, status) != null) throw new IllegalArgumentException(group.id);
-            if (status.state == State.ON) {
+        }
+        select();
+    }
+
+    private void select() {
+        mixins.clear();
+        cancelled.clear();
+        for (var entry : statuses.entrySet()) {
+            var status = entry.getValue();
+            if (status.state != State.ON) continue;
+            var group = status.group;
+            String reason = switch (group.id) {
+                case "lithium.terrain-counts" -> enabled("c2me.terrain") ? null : "requires terrain spans";
+                case "lithostitched.density-volumes" -> enabled("c2me.dfc") ? null : "requires the density compiler";
+                case "terrablender.material-sequences" -> enabled("c2me.surface") ? null : "requires the surface compiler";
+                default -> null;
+            };
+            if (reason != null) {
+                entry.setValue(new Status(group, State.OFF, reason));
+            } else {
                 mixins.addAll(group.mixins);
                 if (group.cancel != null) cancelled.addAll(group.cancel);
             }
         }
+    }
+
+    List<Status> suspendLoaded(Predicate<String> isLoaded) {
+        List<Status> suspended = null;
+        for (var entry : statuses.entrySet()) {
+            var status = entry.getValue();
+            if (status.state != State.ON) continue;
+            for (String name : status.group.mixinTargets) {
+                if (isLoaded.test(name)) {
+                    var failure = new Status(status.group, State.SUSPENDED, "target already loaded: " + name);
+                    entry.setValue(failure);
+                    if (suspended == null) suspended = new ArrayList<>();
+                    suspended.add(failure);
+                    break;
+                }
+            }
+        }
+        if (suspended == null) return List.of();
+        select();
+        return suspended;
     }
 
     boolean enabled(String id) {
@@ -55,7 +87,7 @@ final class Registry {
         return statuses.values();
     }
 
-    private static Status check(Group group, Installation installed, Properties switches) {
+    static Status check(Group group, Installation installed, Properties switches) {
         String version = installed.version(group.mod);
         if (version == null) return new Status(group, State.OFF, "not installed");
         if (group.id.equals("c2me.light-hooks") && installed.version("scalablelux") == null) {

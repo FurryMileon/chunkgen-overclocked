@@ -7,7 +7,7 @@ import net.minecraft.network.chat.Component;
 public final class StatusCommand {
     public static int show(CommandSourceStack source) {
         var message = Component.empty().append(Component.literal("Chunkgen Overclocked").withStyle(ChatFormatting.GOLD));
-        for (var initial : Overclocked.REGISTRY.statuses()) {
+        for (var initial : Overclocked.registry().statuses()) {
             var status = Suspensions.status(initial);
             var group = status.group();
             var line = Component.literal(group.mod() + " / " + group.id() + ": ");

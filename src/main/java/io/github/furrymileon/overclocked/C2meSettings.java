@@ -1,31 +1,41 @@
 package io.github.furrymileon.overclocked;
 
 import com.electronwill.nightconfig.core.Config;
+import com.electronwill.nightconfig.core.io.ParsingException;
 import com.electronwill.nightconfig.toml.TomlParser;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 
 public final class C2meSettings {
-    private static final Config CONFIG = read();
+    static final String OVERRIDE = "c2me.base.config.override.";
+    static final String WORKERS = "globalExecutorParallelism";
+    private static final String EXPRESSION = "defaultGlobalExecutorParallelismExpression";
     private static final String NATIVE = "vanillaWorldGenOptimizations.nativeAcceleration.";
+    private static final Settings SETTINGS = read();
 
-    private static Config read() {
+    private record Settings(Config config, String error) {
+        String option(String key) {
+            if (error != null) throw new IllegalArgumentException(error);
+            return String.valueOf(config.getOrElse(key, (Object) "default"));
+        }
+    }
+
+    private static Settings read() {
         var path = FabricLoader.getInstance().getConfigDir().resolve("c2me.toml");
-        if (!Files.exists(path)) return Config.inMemory();
+        if (!Files.exists(path)) return new Settings(Config.inMemory(), null);
         try (var reader = Files.newBufferedReader(path)) {
-            return new TomlParser().parse(reader);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            return new Settings(new TomlParser().parse(reader), null);
+        } catch (IOException | ParsingException e) {
+            return new Settings(null, "cannot read c2me.toml: " + e.getMessage());
         }
     }
 
     private static String option(String key) {
-        String override = System.getProperty("c2me.base.config.override." + key);
-        return override == null ? String.valueOf(CONFIG.getOrElse(key, (Object) "default")) : override;
+        String override = System.getProperty(OVERRIDE + key);
+        return override == null ? SETTINGS.option(key) : override;
     }
 
     public static boolean compileAllDimensions() {
@@ -42,8 +52,9 @@ public final class C2meSettings {
             case "c2me.workers" -> {
                 if (!loader.isModLoaded("scalablelux") || loader.getEnvironmentType() != EnvType.SERVER)
                     yield "requires a dedicated server with ScalableLux";
-                if (!option("globalExecutorParallelism").equals("default") ||
-                        !option("defaultGlobalExecutorParallelismExpression").equals("default"))
+                if (!WorkerBudgetAdapter.active() && (System.getProperty(OVERRIDE + WORKERS) != null ||
+                        System.getProperty(OVERRIDE + EXPRESSION) != null ||
+                        !SETTINGS.option(WORKERS).equals("default") || !SETTINGS.option(EXPRESSION).equals("default")))
                     yield "custom C2ME worker budget";
                 yield null;
             }

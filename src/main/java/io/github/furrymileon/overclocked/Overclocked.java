@@ -17,13 +17,41 @@ import java.util.Properties;
 public final class Overclocked {
     private static final Logger LOG = LoggerFactory.getLogger("Chunkgen Overclocked");
     private static final String ID = "chunkgen_overclocked";
-    static final Registry REGISTRY = load();
+    private record Inputs(Registry.Group[] groups, Registry.Installation installation, Properties switches) {}
+    private static Inputs startup;
+
+    private static final class Active {
+        static final Registry REGISTRY = load();
+    }
+
+    static Registry registry() {
+        return Active.REGISTRY;
+    }
 
     public static boolean enabled(String id) {
-        return REGISTRY.enabled(id);
+        return registry().enabled(id);
+    }
+
+    static boolean enableWorkers() {
+        var inputs = inputs();
+        for (var group : inputs.groups) {
+            if (group.id().equals("c2me.workers")) {
+                return Registry.check(group, inputs.installation, inputs.switches).state() == Registry.State.ON;
+            }
+        }
+        return false;
     }
 
     private static Registry load() {
+        var inputs = inputs();
+        startup = null;
+        var registry = new Registry(inputs.groups, inputs.installation, inputs.switches);
+        Suspensions.report(registry.statuses());
+        return registry;
+    }
+
+    private static Inputs inputs() {
+        if (startup != null) return startup;
         FabricLoader loader = FabricLoader.getInstance();
         var installation = new Registry.Installation() {
             private final Map<String, byte[]> cache = new HashMap<>();
@@ -79,8 +107,6 @@ public final class Overclocked {
             LOG.error("Cannot read or create {}: {}", path, e.getMessage());
             for (var group : groups) config.setProperty(group.id(), "false");
         }
-        var registry = new Registry(groups, installation, config);
-        Suspensions.report(registry.statuses());
-        return registry;
+        return startup = new Inputs(groups, installation, config);
     }
 }

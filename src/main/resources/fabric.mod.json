@@ -12,6 +12,7 @@
   },
   "license": "LGPL-3.0-only",
   "environment": "*",
+  "languageAdapters": { "chunkgen_overclocked": "io.github.furrymileon.overclocked.WorkerBudgetAdapter" },
   "mixins": ["chunkgen_overclocked.mixins.json"],
   "accessWidener": "chunkgen_overclocked.accesswidener",
   "depends": {

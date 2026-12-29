@@ -6,6 +6,7 @@ import org.objectweb.asm.ClassWriter;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 import static io.github.furrymileon.overclocked.Registry.State.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,7 +36,7 @@ class RegistryTest {
     private static Registry.Group group(String id, String desc) {
         String target = TARGET + desc;
         return new Registry.Group(id, MOD, VERSION, "example.Integrated", List.of(id), List.of("old." + id),
-                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work");
+                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work", List.of("example.Test"));
     }
 
     private static Registry registry(String version, byte[] target, boolean integrated, Properties config) {
@@ -71,6 +72,28 @@ class RegistryTest {
     @Test void recognizedForkAndMissingOptionalModAreNotErrors() {
         registry("custom", ORIGINAL, true, new Properties()).statuses().forEach(s -> assertEquals(OFF, s.state()));
         registry(null, null, false, new Properties()).statuses().forEach(s -> assertEquals(OFF, s.state()));
+    }
+
+    @Test void loadedTargetSuspendsTheWholeGroupAndKeepsOtherReplacements() {
+        var registry = new Registry(new Registry.Group[]{
+                new Registry.Group("first", MOD, VERSION, null, List.of("one", "two", "shared"),
+                        List.of("old.first", "old.shared"), Map.of(), null, List.of("example.Loaded", "example.Other")),
+                new Registry.Group("second", MOD, VERSION, null, List.of("three", "shared"),
+                        List.of("old.second", "old.shared"), Map.of(), null, List.of("example.Other"))
+        }, new Registry.Installation() {
+            public String version(String mod) { return VERSION; }
+            public byte[] read(String name) { return null; }
+        }, new Properties());
+
+        var suspended = registry.suspendLoaded("example.Loaded"::equals);
+        assertEquals(1, suspended.size());
+        assertEquals("first", suspended.getFirst().group().id());
+        assertEquals(SUSPENDED, suspended.getFirst().state());
+        assertTrue(suspended.getFirst().reason().contains("example.Loaded"));
+        assertFalse(registry.enabled("first"));
+        assertTrue(registry.enabled("second"));
+        assertEquals(Set.of("three", "shared"), registry.mixins);
+        assertEquals(Set.of("old.second", "old.shared"), registry.cancelled);
     }
 
     @Test void userSwitchWinsOverMismatch() {

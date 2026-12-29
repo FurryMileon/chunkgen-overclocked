@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'io.github.furrymileon'
-version = '1.0.0'
+version = '1.0.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def pin = { name, url, sha256 ->
@@ -63,7 +63,7 @@ def registry = tasks.register('compileGroups', JavaExec) {
     def server = new File(game, 'minecraft-extracted_server.jar')
     def client = new File(game, 'minecraft-client.jar')
     def patches = file('build/patches.jar')
-    inputs.files(fileTree(groups), server, client, patches)
+    inputs.files(fileTree(groups), sourceSets.main.output.classesDirs, server, client, patches)
     dependsOn 'mapPatches'
     outputs.dir(output)
     doFirst { project.delete(output) }
