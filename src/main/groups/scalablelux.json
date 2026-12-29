@@ -1,0 +1,232 @@
+[
+  {
+    "id": "lux.first-buffer",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.FirstPublicationMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#updateVisible",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#swapUpdatingAndMarkDirty"
+    ],
+    "cost": "One extra 2,048-byte copy per newly published layer"
+  },
+  {
+    "id": "lux.save-layers",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.SnapshotMixin",
+      "lux.SaveLayersMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#getSaveState",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#isAllZero",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#isNullNibbleVisible",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#isInitialisedVisible",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#isUninitialisedVisible",
+      "ca.spottedleaf.starlight.common.util.SaveUtil#prepareSaveVanillaLightHookReal"
+    ],
+    "cost": "Snapshot conversion 5.4 to 7.8 microseconds per chunk in the source rig"
+  },
+  {
+    "id": "lux.sky-reload",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.SkyReloadMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.util.SaveUtil#loadVanillaLightHookReal",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#isNullNibbleVisible",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#setNonNull",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#updateVisible"
+    ],
+    "cost": "Omitted air layers may go dark after reload"
+  },
+  {
+    "id": "lux.opaque-sky",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.OpaqueSkyMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#calculateLightValue"
+    ],
+    "cost": "About 31 extra microseconds per chunk in the source rig"
+  },
+  {
+    "id": "lux.light-locks",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.LightLocksMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.StarLightInterface#schedulePropagation0",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#setupCaches",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#handleEmptySectionChanges"
+    ],
+    "cost": "25 lock requests instead of 9 per light task"
+  },
+  {
+    "id": "lux.light-batches",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.ConcurrentLightQueueMixin",
+      "lux.SimpleLightQueueMixin",
+      "lux.LightBatchMixin",
+      "lux.EngineCleanupMixin",
+      "lux.SkyCleanupMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$ConcurrentLightQueue#getChunkSyncFuture",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$ConcurrentLightQueue#takeTask",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$ConcurrentLightQueue#lambda$queueChunkLighting$0",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$ConcurrentLightQueue#enqueueImpl",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$SimpleLightQueue#getChunkSyncFuture",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$SimpleLightQueue#removeFirstTask",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$SimpleLightQueue#queueChunkLighting",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface#propagateChanges",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface#syncFuture",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface#lambda$schedulePropagation0$0",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface#handleUpdateInternal",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#setupCaches",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#destroyCaches",
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#propagateBlockChanges"
+    ],
+    "cost": "Four extra pool operations per generation batch; sync futures can complete early"
+  },
+  {
+    "id": "lux.batch-ticket",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.TicketClaimMixin",
+      "lux.BatchTicketMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.vanillainterface.ThreadedLevelLightEngineVanillaInterface#scalablelux$queueTaskForSection",
+      "ca.spottedleaf.starlight.common.light.vanillainterface.ThreadedLevelLightEngineVanillaInterface#lambda$scalablelux$queueTaskForSection$1",
+      "ca.spottedleaf.starlight.common.light.StarLightInterface$LightQueue$ChunkTasks#<init>"
+    ],
+    "cost": "Concurrent updates may claim duplicate ticket references"
+  },
+  {
+    "id": "lux.packed-readers",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.ReaderPolicyMixin",
+      "lux.PaletteStrategy"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.integration.v0.ChunkSystemHooks#<init>",
+      "net.minecraft.world.level.chunk.PalettedContainer#get",
+      "net.minecraft.world.level.chunk.LevelChunkSection#getBlockState",
+      "net.minecraft.world.level.chunk.LevelChunkSection#hasOnlyAir",
+      "net.minecraft.util.SimpleBitStorage#get",
+      "net.minecraft.util.SimpleBitStorage#getRaw"
+    ],
+    "cost": "Up to 16 indexed reads instead of one word"
+  },
+  {
+    "id": "lux.block-sources",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.BlockSourcesMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.BlockStarLightEngine#getSources",
+      "ca.spottedleaf.starlight.common.light.BlockStarLightEngine#lambda$getSources$0",
+      "ca.spottedleaf.starlight.common.light.BlockStarLightEngine#lightChunk",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getBlockState",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#appendToIncreaseQueue",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#setLightLevel"
+    ],
+    "cost": "Emitter list allocations and indexed reads; not timed separately after corrections"
+  },
+  {
+    "id": "lux.empty-planes",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.EmptyPlanesMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#<init>",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#updateVisible",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#setBlocksForChunkInCache",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#handleEmptySectionChanges",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#destroyCaches",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#setLightLevel",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#postLightUpdate"
+    ],
+    "cost": "Repeated 3x3 plane lookups and a larger server scratch array"
+  },
+  {
+    "id": "lux.dark-edges",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.DarkEdgesMixin",
+      "lux.EdgeNibble"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#checkChunkEdge",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getLightLevel",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getNibbleFromCache",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getChunkSection",
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#calculateLightValue",
+      "ca.spottedleaf.starlight.common.light.BlockStarLightEngine#calculateLightValue",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#getUpdating"
+    ],
+    "cost": "Recheck both sides of dark borders; not timed separately"
+  },
+  {
+    "id": "lux.initial-flood",
+    "mod": "scalablelux",
+    "version": "0.3.0-alpha.0.11+26.4.1",
+    "marker": "ca.spottedleaf.starlight.common.light.InitialLight",
+    "mixins": [
+      "lux.InitialEngine",
+      "lux.InitialSky",
+      "lux.FloodNibble",
+      "lux.BlockFloodMixin",
+      "lux.SkyFloodMixin"
+    ],
+    "targets": [
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#setupEncodeOffset",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#performLightIncrease",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getBlockState",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#appendToIncreaseQueue",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getNibbleFromCache",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getEmptinessMap",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#getChunkSection",
+      "ca.spottedleaf.starlight.common.light.StarLightEngine#checkChunkEdges",
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#lightChunk",
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#checkNullSection",
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#tryPropagateSkylight",
+      "ca.spottedleaf.starlight.common.light.SkyStarLightEngine#rewriteNibbleCacheForSkylight",
+      "ca.spottedleaf.starlight.common.light.BlockStarLightEngine#lightChunk",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#swapUpdatingAndMarkDirty",
+      "ca.spottedleaf.starlight.common.light.SWMRNibbleArray#getUpdating"
+    ],
+    "cost": "Scalar sky and dense block-light propagation; final version not timed separately"
+  }
+]

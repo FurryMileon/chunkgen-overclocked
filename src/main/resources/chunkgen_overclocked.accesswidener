@@ -1,0 +1,27 @@
+accessWidener v2 official
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
+accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/minecraft/world/level/chunk/PalettedContainer$Data;
+accessible method net/minecraft/world/level/chunk/PalettedContainer get (I)Ljava/lang/Object;
+accessible field net/minecraft/world/level/chunk/LevelChunkSection states Lnet/minecraft/world/level/chunk/PalettedContainer;
+accessible class net/minecraft/world/level/block/SculkVeinBlock$SculkVeinSpreaderConfig
+accessible class net/minecraft/world/level/levelgen/densityfunction/op/upscale/UpscaleFunction$Sampler
+accessible class net/minecraft/world/level/levelgen/material/MaterialRuleContext$PrefillableDensityGetter
+accessible class net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement$Placer
+accessible class net/minecraft/world/level/levelgen/structure/pools/JigsawPlacement$PieceState
+accessible class net/minecraft/world/level/levelgen/synth/NoiseStack$SmearedPerlin
+accessible class net/minecraft/world/level/lighting/BlockLightSectionStorage$BlockDataLayerStorageMap
+accessible class net/minecraft/world/level/lighting/LightEngine$QueueEntry
+accessible class net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap
+accessible field net/minecraft/world/level/levelgen/Heightmap isOpaque Ljava/util/function/Predicate;
+accessible field net/minecraft/world/level/lighting/LevelLightEngine blockEngine Lnet/minecraft/world/level/lighting/LightEngine;
+accessible field net/minecraft/world/level/lighting/LevelLightEngine skyEngine Lnet/minecraft/world/level/lighting/LightEngine;
+accessible method net/minecraft/world/level/biome/Climate$RTree$Node distance ([J)J
+accessible method net/minecraft/world/level/levelgen/Heightmap setHeight (III)V
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage getDataLayer (JZ)Lnet/minecraft/world/level/chunk/DataLayer;
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage getDataLayerToWrite (J)Lnet/minecraft/world/level/chunk/DataLayer;
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage markNewInconsistencies (Lnet/minecraft/world/level/lighting/LightEngine;)V
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage setLightEnabled (JZ)V
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage setStoredLevel (JI)V
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage swapSectionMap ()V
+accessible method net/minecraft/world/level/lighting/SkyLightSectionStorage getBottomSectionY ()I
+accessible method net/minecraft/world/level/lighting/SkyLightSectionStorage getTopSectionY (J)I

@@ -1,0 +1,209 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * This file is a part of Concurrent Chunk Management Engine,
+ * a mod designed to improve the chunk performance of Minecraft.
+ *
+ * Copyright (c) 2021-2026 ishland
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation, version 3 only.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.ishland.c2me.rewrites.chunksystem.common.statuses;
+
+import com.google.common.base.Preconditions;
+import com.ishland.c2me.base.common.config.ModStatuses;
+import com.ishland.c2me.base.common.threadstate.ThreadInstrumentation;
+import com.ishland.c2me.base.mixin.access.IThreadedAnvilChunkStorage;
+import com.ishland.c2me.base.mixin.access.IWorldChunk;
+import com.ishland.c2me.rewrites.chunksystem.common.ChunkLoadingContext;
+import com.ishland.c2me.rewrites.chunksystem.common.ChunkState;
+import com.ishland.c2me.rewrites.chunksystem.common.Config;
+import com.ishland.c2me.rewrites.chunksystem.common.LightWork;
+import com.ishland.c2me.rewrites.chunksystem.common.NewChunkStatus;
+import com.ishland.c2me.rewrites.chunksystem.common.compat.lithium.LithiumChunkStatusTrackerInvoker;
+import com.ishland.c2me.rewrites.chunksystem.common.ducks.SignallingServerEntityManager;
+import com.ishland.c2me.rewrites.chunksystem.common.ducks.WorldChunkExtension;
+import com.ishland.c2me.rewrites.chunksystem.common.fapi.LifecycleEventInvoker;
+import com.ishland.c2me.rewrites.chunksystem.common.threadstate.ChunkTaskWork;
+import com.ishland.flowsched.scheduler.Cancellable;
+import com.ishland.flowsched.util.Assertions;
+import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnReason;
+import net.minecraft.server.world.ChunkLevelType;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.storage.NbtReadView;
+import net.minecraft.storage.ReadView;
+import net.minecraft.util.ErrorReporter;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.world.chunk.ProtoChunk;
+import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.world.chunk.WrapperProtoChunk;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class ServerAccessible extends NewChunkStatus {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ServerAccessible.class);
+
+    public ServerAccessible(int ordinal) {
+        super(ordinal, ChunkStatus.FULL);
+    }
+
+    @Override
+    public Completable upgradeToThis(ChunkLoadingContext context, Cancellable cancellable) {
+        final Chunk chunk = context.holder().getItem().get().chunk();
+        Preconditions.checkState(chunk instanceof ProtoChunk, "Chunk must be a proto chunk");
+        ProtoChunk protoChunk = (ProtoChunk) chunk;
+
+        final Completable upgrade;
+        if (Config.asyncSerialization) {
+            ServerWorld serverWorld = ((IThreadedAnvilChunkStorage) context.tacs()).getWorld();
+            final WorldChunk worldChunk = toFullChunk(protoChunk, serverWorld);
+            final WrapperProtoChunk wrapperProtoChunk = new WrapperProtoChunk(worldChunk);
+            upgrade = Completable
+                    .fromRunnable(() -> upgrade0(context, protoChunk, worldChunk, wrapperProtoChunk))
+                    .subscribeOn(Schedulers.from(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor()));
+        } else {
+            upgrade = Completable
+                    .fromRunnable(() -> {
+                        ServerWorld serverWorld = ((IThreadedAnvilChunkStorage) context.tacs()).getWorld();
+                        final WorldChunk worldChunk = toFullChunk(protoChunk, serverWorld);
+                        final WrapperProtoChunk wrapperProtoChunk = new WrapperProtoChunk(worldChunk);
+                        upgrade0(context, protoChunk, worldChunk, wrapperProtoChunk);
+                    })
+                    .subscribeOn(Schedulers.from(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor()));
+        }
+        if (!io.github.furrymileon.overclocked.PatchOptions.syncEntityManager) return upgrade;
+        return upgrade.andThen(Completable.defer(() -> {
+            final var storage = (IThreadedAnvilChunkStorage) context.tacs();
+            final var manager = (SignallingServerEntityManager) storage.getWorld().getEntityManager();
+            return manager.c2me$load(context.holder().getUserData().get(), storage.getMainThreadExecutor());
+        }));
+    }
+
+    private void upgrade0(ChunkLoadingContext context, ProtoChunk protoChunk, WorldChunk worldChunk, WrapperProtoChunk newProtoChunk) {
+        Assertions.assertTrue(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor().isOnThread());
+
+        try (var ignored = ThreadInstrumentation.getCurrent().begin(new ChunkTaskWork(context, this, true))) {
+            worldChunk.setLevelTypeProvider(context.holder().getUserData().get()::getWorldChunkLevelType);
+            worldChunk.setUnsavedListener(((IThreadedAnvilChunkStorage) context.tacs()).getGenerationContext().unsavedListener());
+            ((WorldChunkExtension) worldChunk).c2me$setBlockTicking(false);
+            boolean wasFullChunk = protoChunk instanceof WrapperProtoChunk;
+
+            context.holder().getItem().set(new ChunkState(worldChunk, newProtoChunk, ChunkStatus.FULL, wasFullChunk));
+            if (!Config.delayFullChunkEvents) {
+                invokeFullChunkEvents(context, worldChunk, wasFullChunk);
+            }
+        }
+    }
+
+    @Override
+    public Completable postUpgradeToThis(ChunkLoadingContext context) {
+        if (!Config.delayFullChunkEvents) return Completable.complete();
+
+        return Completable.fromRunnable(() -> {
+            Assertions.assertTrue(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor().isOnThread());
+            ChunkState chunkState = context.holder().getItem().get();
+            WorldChunk worldChunk = (WorldChunk) chunkState.chunk();
+            invokeFullChunkEvents(context, worldChunk, chunkState.wasFullChunk());
+        });
+    }
+
+    private static void invokeFullChunkEvents(ChunkLoadingContext context, WorldChunk worldChunk, boolean wasFullChunk) {
+        ServerWorld serverWorld = ((IThreadedAnvilChunkStorage) context.tacs()).getWorld();
+        if (!((IWorldChunk) worldChunk).isLoadedToWorld()) {
+            worldChunk.loadEntities();
+            worldChunk.setLoadedToWorld(true);
+            worldChunk.updateAllBlockEntities();
+            worldChunk.addChunkTickSchedulers(serverWorld);
+            if (ModStatuses.fabric_lifecycle_events_v1) {
+                LifecycleEventInvoker.invokeChunkLoaded(serverWorld, worldChunk, !wasFullChunk);
+            }
+        }
+
+        if (ModStatuses.fabric_lifecycle_events_v1) {
+            LifecycleEventInvoker.invokeChunkLevelTypeChange(serverWorld, worldChunk, ChunkLevelType.INACCESSIBLE, ChunkLevelType.FULL);
+        }
+
+        ((IThreadedAnvilChunkStorage) context.tacs()).getCurrentChunkHolders().put(context.holder().getKey().toLong(), context.holder().getUserData().get());
+        ((IThreadedAnvilChunkStorage) context.tacs()).setChunkHolderListDirty(true);
+    }
+
+    private static WorldChunk toFullChunk(ProtoChunk protoChunk, ServerWorld serverWorld) {
+        WorldChunk worldChunk;
+        if (protoChunk instanceof WrapperProtoChunk) {
+            worldChunk = ((WrapperProtoChunk) protoChunk).getWrappedChunk();
+        } else {
+            worldChunk = new WorldChunk(serverWorld, protoChunk, worldChunkx -> {
+                try (ErrorReporter.Logging lv = new ErrorReporter.Logging(protoChunk.getErrorReporterContext(), LOGGER)) {
+                    ReadView.ListReadView arg = NbtReadView.createList(lv, serverWorld.getRegistryManager(), protoChunk.getEntities());
+                    if (!arg.isEmpty()) {
+                        serverWorld.addEntities(EntityType.streamFromData(arg, serverWorld, SpawnReason.LOAD));
+                    }
+                }
+            });
+        }
+        return worldChunk;
+    }
+
+    @Override
+    public Completable preDowngradeFromThis(ChunkLoadingContext context, Cancellable cancellable) {
+        if (!LightWork.VANILLA) return Completable.complete();
+        var pos = context.holder().getKey();
+        return Completable.fromCompletionStage(LightWork.barrier(((IThreadedAnvilChunkStorage) context.tacs()).getLightingProvider(), pos.x(), pos.z()));
+    }
+
+    @Override
+    public Completable downgradeFromThis(ChunkLoadingContext context, Cancellable cancellable) {
+        ChunkState state = context.holder().getItem().get();
+        final Chunk chunk = state.chunk();
+        Preconditions.checkState(chunk instanceof WorldChunk, "Chunk must be a full chunk");
+        return Completable
+                .fromRunnable(() -> {
+                    Assertions.assertTrue(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor().isOnThread());
+
+                    try (var ignored = ThreadInstrumentation.getCurrent().begin(new ChunkTaskWork(context, this, false))) {
+                        ((IThreadedAnvilChunkStorage) context.tacs()).getCurrentChunkHolders().remove(context.holder().getKey().toLong());
+                        ((IThreadedAnvilChunkStorage) context.tacs()).setChunkHolderListDirty(true);
+                        final WorldChunk worldChunk = (WorldChunk) chunk;
+                        ServerWorld serverWorld = ((IThreadedAnvilChunkStorage) context.tacs()).getWorld();
+
+                        if (ModStatuses.fabric_lifecycle_events_v1) {
+                            LifecycleEventInvoker.invokeChunkLevelTypeChange(serverWorld, worldChunk, ChunkLevelType.FULL, ChunkLevelType.INACCESSIBLE);
+                        }
+                        LithiumChunkStatusTrackerInvoker.invokeOnChunkInaccessible(((IThreadedAnvilChunkStorage) context.tacs()).getWorld(), context.holder().getKey());
+
+                        worldChunk.setLevelTypeProvider(null);
+                        worldChunk.setUnsavedListener(pos -> {
+                        });
+                        context.holder().getItem().set(new ChunkState(state.protoChunk(), state.protoChunk(), ChunkStatus.FULL, true));
+                        if (io.github.furrymileon.overclocked.PatchOptions.syncEntityManager) {
+                            ChunkPos pos = context.holder().getKey();
+                            ((IThreadedAnvilChunkStorage) context.tacs()).invokeOnChunkStatusChange(pos, ChunkLevelType.INACCESSIBLE);
+                            ((SignallingServerEntityManager) serverWorld.getEntityManager()).c2me$unload(pos.toLong());
+                        }
+                    }
+                })
+                .subscribeOn(Schedulers.from(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor()));
+    }
+
+    @Override
+    public String toString() {
+        return "minecraft:full, Border";
+    }
+}

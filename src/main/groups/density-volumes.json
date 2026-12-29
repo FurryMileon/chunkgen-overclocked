@@ -1,0 +1,15 @@
+[{
+  "id": "lithostitched.density-volumes",
+  "mod": "lithostitched",
+  "version": "2.0.9",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "rebuilding an entire density volume at each biome sample",
+  "mixins": ["climate.ResolverVolumesMixin"],
+  "hashes": {
+    "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource": "803e6fd9a2c0d74da1691dfc634b00aff44962a8ddfbd6dda7a340abcce6da6a",
+    "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.region.RegionManager": "d7ab87d2fff53b492013821beb0a9c13767ac113a4f801a28723605070ff19d8",
+    "dev.worldgen.lithostitched.impl.worldgen.densityfunction.FastNoiseFunction": "a091c6bbe332b7c1d4469988778db11a5dae7525972d3b14604647bb32e15c13",
+    "dev.worldgen.lithostitched.impl.worldgen.densityfunction.FastNoiseFunction$ShiftedXzSampler": "fa4662358685c9685cc37183cddb61d240d2ba49cd83135806aa09a04a40bd0b",
+    "dev.worldgen.lithostitched.api.worldgen.densityfunction.fastnoise.FastNoiseConfig": "4cdd4287074a8e214b3dd136e95be4dcc7895c632f5367a405c6db3a1f35f102"
+  }
+}]

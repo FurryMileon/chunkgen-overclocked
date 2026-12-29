@@ -1,0 +1,113 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * This file is a part of Concurrent Chunk Management Engine,
+ * a mod designed to improve the chunk performance of Minecraft.
+ *
+ * Copyright (c) 2021-2026 ishland
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation, version 3 only.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.ishland.c2me.rewrites.chunkio.common;
+
+import com.google.common.base.Preconditions;
+import com.ishland.c2me.base.common.theinterface.IDirectStorage;
+import com.ishland.c2me.base.common.util.PendingNbt;
+import com.ishland.c2me.base.common.util.ReadyNbt;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.scanner.NbtScanner;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.storage.StorageIoWorker;
+import net.minecraft.world.storage.StorageKey;
+import org.jetbrains.annotations.Nullable;
+
+import java.nio.file.Path;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Function;
+import java.util.function.LongFunction;
+import java.util.function.Supplier;
+
+public class C2MEStorageVanillaInterface extends StorageIoWorker implements IDirectStorage {
+
+    private final C2MEStorageThread backend;
+
+    public C2MEStorageVanillaInterface(StorageKey arg, Path path, boolean dsync, LongFunction<Executor> backgroundExecutorSupplier) {
+        super(arg, path, dsync);
+        this.backend = new C2MEStorageThread(arg, path, dsync, backgroundExecutorSupplier);
+    }
+
+    @Override
+    public CompletableFuture<Void> setResult(ChunkPos pos, @Nullable NbtCompound nbt) {
+        return this.backend.setChunkData(pos.toLong(), nbt).thenApply(Function.identity());
+    }
+
+    @Override
+    public CompletableFuture<Void> setResult(ChunkPos pos, Supplier<NbtCompound> nbtSupplier) {
+        if (nbtSupplier instanceof ReadyNbt(NbtCompound nbt) && nbt != null) {
+            try {
+                return RegionRecord.submit(this.backend, pos.toLong(), nbt);
+            } catch (Exception e) {
+                return this.backend.setChunkData(pos.toLong(), nbt).thenApply(Function.identity());
+            }
+        }
+        if (nbtSupplier instanceof PendingNbt pending) {
+            return this.backend.setChunkData(pos.toLong(), pending.future());
+        }
+        return this.backend.setChunkData(pos.toLong(), CompletableFuture.supplyAsync(nbtSupplier, Thread::startVirtualThread));
+    }
+
+    @Override
+    public CompletableFuture<Optional<NbtCompound>> readChunkData(ChunkPos pos) {
+        return this.backend.getChunkData(pos.toLong(), null).thenApply(Optional::ofNullable);
+    }
+
+    @Override
+    public CompletableFuture<Void> setRawChunkData(ChunkPos pos, CompletableFuture<byte[]> data) {
+        return this.backend.setChunkDataRaw(pos.toLong(), data);
+    }
+
+    @Override
+    public CompletableFuture<Void> completeAll(boolean sync) {
+        return this.backend.flush(true);
+    }
+
+    @Override
+    public CompletableFuture<Void> scanChunk(ChunkPos pos, NbtScanner scanner) {
+        Preconditions.checkNotNull(scanner, "scanner");
+        return this.backend.getChunkData(pos.toLong(), scanner).thenApply(unused -> null);
+    }
+
+    @Override
+    public void close() {
+        this.backend.close().join();
+    }
+
+    @Override
+    public boolean needsBlending(ChunkPos chunkPos, int i) {
+        return super.needsBlending(chunkPos, i);
+    }
+
+    @Override
+    public CompletableFuture<Void> setRawChunkData(ChunkPos pos, byte[] data) {
+        this.backend.setChunkData(pos.toLong(), data);
+        return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public StorageKey getStorageKey() {
+        return this.backend.getStorageKey();
+    }
+}

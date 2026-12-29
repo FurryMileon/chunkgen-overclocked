@@ -1,0 +1,14 @@
+[{
+  "id": "lithium.terrain-counts",
+  "mod": "lithium",
+  "version": "0.27.1+mc26.4",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "per-block section flag tracking instead of one adjustment per terrain span",
+  "mixins": [],
+  "hashes": {
+    "net.caffeinemc.mods.lithium.common.world.section.LithiumSectionData$SectionData": "de6fff0632b2417bd35e063feb3cbbc86c509664bf437203dcb7be1908f9b408",
+    "net.caffeinemc.mods.lithium.common.block.BlockStateFlags": "eabf8190a4dbbdb7151720835d97008d3148218af8e5e8e5c5160fb32aed14d5",
+    "net.caffeinemc.mods.lithium.mixin.util.block_tracking.LevelChunkSectionMixin": "337db63893e15995675359a32542f6cbd14d09cade9804dd85dc09dbc5914fcd",
+    "net.caffeinemc.mods.lithium.mixin.world.chunk_ticking.random_block_ticking.LevelChunkSectionMixin": "a37ed935a13e2fe58ec13882b606e50a21dc5e1b89af6836f1f87c6d71720953"
+  }
+}]

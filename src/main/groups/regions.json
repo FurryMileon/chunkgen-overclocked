@@ -1,0 +1,19 @@
+[{
+  "id": "terrablender.regions",
+  "mod": "terrablender",
+  "version": "26.3.0.0.11",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "workers contend on the regional noise cache while resolving biome columns",
+  "mixins": ["climate.AreaMixin", "climate.RegionFactoryMixin"],
+  "hashes": {
+    "terrablender.worldgen.noise.Area": "68b331f069a17eea402689395b19dcf708d5a9d1f785a4da95b5ef132f30233f",
+    "terrablender.worldgen.noise.AreaContext": "ba4cb932d7fcd95faaf94d53e4515d71fa24cd9611a6c613cb00f357b45380a8",
+    "terrablender.worldgen.noise.LayeredNoiseUtil": "e8e5a8e9a19d41e229e74b8e97cf8216ab50940d7e0250d6f8c88a957c1906dc",
+    "terrablender.worldgen.noise.InitialLayer": "1ba2cd39127d8a4ac23f3f937f422289d8edd5c18a2eb715012d11d1dfce8e6e",
+    "terrablender.worldgen.noise.WeightedRandomLayer": "220d6c6332af8d19328b5948f88049c04cd03a9a2f4af56792867f066ad915ed",
+    "terrablender.worldgen.noise.AreaTransformer0": "adc7148bf30638070453ad113041d99eeffd4025a584752db210b09c9b7e1d86",
+    "terrablender.worldgen.noise.AreaTransformer1": "9b0a34d74c2a66f744d014bf75c814ebdde71689db8a972265343ede39eafb33",
+    "terrablender.worldgen.noise.ZoomLayer": "56e75f88d9379b819c90af6d6f7192c08ca4ed35568de6336e3869d84f66d80e",
+    "terrablender.worldgen.noise.ZoomLayer$1": "4a931e5e14d8faff54dd1ee39a9161a10190423091c922073483c1a6428487e7"
+  }
+}]

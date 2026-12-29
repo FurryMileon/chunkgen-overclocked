@@ -1,0 +1,9 @@
+[{
+  "id": "c2me.compiled-surface",
+  "mod": "c2me",
+  "version": "0.4.2-alpha.0.175+26.4.1",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "walk surface decisions for each block",
+  "mixins": [],
+  "targets": ["net.minecraft.world.level.levelgen.material.rule.SequenceRule", "net.minecraft.world.level.levelgen.material.rule.ConditionRule"]
+}]

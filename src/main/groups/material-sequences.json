@@ -1,0 +1,11 @@
+[{
+  "id": "terrablender.material-sequences",
+  "mod": "terrablender",
+  "version": "26.3.0.0.11",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "surface sequences are evaluated recursively for each block",
+  "mixins": ["climate.MaterialSequencesMixin"],
+  "hashes": {
+    "terrablender.worldgen.surface.MaterialRuleCompiler": "9a0a0cd0aab0fc2925c4be2384f67baaf0229b79807d353977c18f67253791e7"
+  }
+}]

@@ -1,0 +1,560 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * This file is a part of Concurrent Chunk Management Engine,
+ * a mod designed to improve the chunk performance of Minecraft.
+ *
+ * Copyright (c) 2021-2026 ishland
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation, version 3 only.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.ishland.c2me.rewrites.chunksystem.common;
+
+import com.ishland.c2me.base.common.theinterface.IFastChunkHolder;
+import com.ishland.c2me.base.common.util.SneakyThrow;
+import com.ishland.flowsched.scheduler.ItemHolder;
+import com.ishland.flowsched.scheduler.ItemTicket;
+import com.ishland.flowsched.util.Assertions;
+import com.mojang.datafixers.util.Pair;
+import net.minecraft.server.world.ChunkHolder;
+import net.minecraft.server.world.ChunkLevelType;
+import net.minecraft.server.world.ChunkLevels;
+import net.minecraft.server.world.OptionalChunk;
+import net.minecraft.server.world.ServerChunkLoadingManager;
+import net.minecraft.util.collection.BoundedRegionArray;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.ChunkLoadingManager;
+import net.minecraft.world.HeightLimitView;
+import net.minecraft.world.LightType;
+import net.minecraft.world.chunk.AbstractChunkHolder;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.ChunkGenerationStep;
+import net.minecraft.world.chunk.ChunkLoader;
+import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.world.chunk.WrapperProtoChunk;
+import net.minecraft.world.chunk.light.LightingProvider;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+
+public class NewChunkHolderVanillaInterface extends ChunkHolder implements IFastChunkHolder {
+
+    private static final List<ChunkStatus> CHUNK_STATUSES = ChunkStatus.createOrderedList();
+    private static final CompletableFuture<Void> COMPLETED_VOID_FUTURE = CompletableFuture.completedFuture(null);
+
+    private final TheChunkSystem chunkSystem;
+    private final ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, NewChunkHolderVanillaInterface> newHolder;
+    private NewChunkStatus deferredStatus = null;
+    private NewChunkStatus loadedDeferredStatus = null;
+
+    private volatile long firstScheduledPass;
+
+    public void beginEntityLoad(boolean cold) {
+        firstScheduledPass = cold && newHolder.getTargetStatus() == NewChunkStatus.ENTITY_TICKING ? Long.MAX_VALUE : 0;
+    }
+
+    void cancelInitialActivation() {
+        firstScheduledPass = 0;
+    }
+
+    void onInitialEntityTicking(CompletableFuture<Void> generation) {
+        if (firstScheduledPass == Long.MAX_VALUE && generation.state() == java.util.concurrent.Future.State.SUCCESS
+                && generation == newHolder.getFutureForStatus0(NewChunkStatus.ENTITY_TICKING)) {
+            firstScheduledPass = chunkSystem.entityPass + 1;
+        }
+    }
+
+    public boolean canRunScheduledTicks() {
+        return firstScheduledPass <= chunkSystem.completedEntityPass;
+    }
+
+    public ChunkLevelType getWorldChunkLevelType() {
+        ChunkLevelType target = getLevelType();
+        if (io.github.furrymileon.overclocked.PatchOptions.syncEntityManager && target == ChunkLevelType.ENTITY_TICKING && !canRunScheduledTicks()) {
+            return ChunkLevelType.FULL;
+        }
+        return target;
+    }
+
+    public NewChunkHolderVanillaInterface(TheChunkSystem chunkSystem, ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, NewChunkHolderVanillaInterface> newHolder, HeightLimitView world, LightingProvider lightingProvider, PlayersWatchingChunkProvider playersWatchingChunkProvider) {
+        super(newHolder.getKey(), ChunkLevels.INACCESSIBLE, world, lightingProvider, (pos1, levelGetter, targetLevel, levelSetter) -> {}, playersWatchingChunkProvider);
+        this.chunkSystem = chunkSystem;
+        this.newHolder = newHolder;
+    }
+
+    private CompletableFuture<OptionalChunk<Chunk>> wrapOptionalChunkFuture(CompletableFuture<?> future) {
+        if (future.isDone()) {
+            if (future.isCompletedExceptionally()) {
+                Throwable throwable = future.exceptionNow();
+                while (throwable instanceof CompletionException) {
+                    throwable = throwable.getCause();
+                }
+                if (throwable == ItemHolder.UNLOADED_EXCEPTION) {
+                    return ChunkHolder.UNLOADED_FUTURE;
+                } else {
+                    return (CompletableFuture<OptionalChunk<Chunk>>) future;
+                }
+            } else {
+                return CompletableFuture.completedFuture(OptionalChunk.of(this.newHolder.getItem().get().chunk()));
+            }
+        }
+        return future.handle((unused, throwable) -> {
+            while (throwable instanceof CompletionException) {
+                throwable = throwable.getCause();
+            }
+            if (throwable == ItemHolder.UNLOADED_EXCEPTION) {
+                return ChunkHolder.UNLOADED;
+            } else if (throwable != null) {
+                SneakyThrow.sneaky(throwable);
+                return null;
+            } else {
+                return OptionalChunk.of(this.newHolder.getItem().get().chunk());
+            }
+        });
+    }
+
+    private CompletableFuture<OptionalChunk<Chunk>> wrapOptionalChunkProtoFuture(CompletableFuture<?> future) {
+        if (future.isDone()) {
+            if (future.isCompletedExceptionally()) {
+                Throwable throwable = future.exceptionNow();
+                while (throwable instanceof CompletionException) {
+                    throwable = throwable.getCause();
+                }
+                if (throwable == ItemHolder.UNLOADED_EXCEPTION) {
+                    return ChunkHolder.UNLOADED_FUTURE;
+                } else {
+                    return (CompletableFuture<OptionalChunk<Chunk>>) future;
+                }
+            } else {
+                return CompletableFuture.completedFuture(OptionalChunk.of(this.newHolder.getItem().get().protoChunk()));
+            }
+        }
+        return future.handle((unused, throwable) -> {
+            while (throwable instanceof CompletionException) {
+                throwable = throwable.getCause();
+            }
+            if (throwable == ItemHolder.UNLOADED_EXCEPTION) {
+                return ChunkHolder.UNLOADED;
+            } else if (throwable != null) {
+                SneakyThrow.sneaky(throwable);
+                return null;
+            } else {
+                return OptionalChunk.of(this.newHolder.getItem().get().protoChunk());
+            }
+        });
+    }
+
+    private CompletableFuture<OptionalChunk<WorldChunk>> wrapOptionalWorldChunkFuture(CompletableFuture<?> future) {
+        if (future.isDone()) {
+            if (future.isCompletedExceptionally()) {
+                Throwable throwable = future.exceptionNow();
+                while (throwable instanceof CompletionException) {
+                    throwable = throwable.getCause();
+                }
+                if (throwable == ItemHolder.UNLOADED_EXCEPTION) {
+                    return ChunkHolder.UNLOADED_WORLD_CHUNK_FUTURE;
+                } else {
+                    return (CompletableFuture<OptionalChunk<WorldChunk>>) future;
+                }
+            } else {
+                final Chunk chunk = this.newHolder.getItem().get().chunk();
+                if (chunk instanceof WorldChunk worldChunk) {
+                    return CompletableFuture.completedFuture(OptionalChunk.of(worldChunk));
+                } else {
+                    return ChunkHolder.UNLOADED_WORLD_CHUNK_FUTURE;
+                }
+            }
+        }
+        return future.handle((unused, throwable) -> {
+            while (throwable instanceof CompletionException) {
+                throwable = throwable.getCause();
+            }
+            if (throwable == ItemHolder.UNLOADED_EXCEPTION) {
+                return ChunkHolder.UNLOADED_WORLD_CHUNK;
+            } else if (throwable != null) {
+                SneakyThrow.sneaky(throwable);
+                return null;
+            } else {
+                final Chunk chunk = this.newHolder.getItem().get().chunk();
+                if (chunk instanceof WorldChunk worldChunk) {
+                    return OptionalChunk.of(worldChunk);
+                } else {
+                    return ChunkHolder.UNLOADED_WORLD_CHUNK;
+                }
+            }
+        });
+    }
+
+    public void updateDeferredStatus(NewChunkStatus status) {
+        synchronized (this) {
+            if (this.deferredStatus == status) return;
+            if (this.deferredStatus == null) {
+                Assertions.assertTrue(this.loadedDeferredStatus == null);
+                this.deferredStatus = status;
+                return;
+            }
+            if (status == null) {
+                if (this.loadedDeferredStatus != null) {
+                    ChunkPos pos1 = this.getPos();
+                    this.chunkSystem.removeTicket(pos1, TicketTypeExtension.VANILLA_DEFERRED_LOAD, pos1, this.loadedDeferredStatus);
+                    this.loadedDeferredStatus = null;
+                }
+                this.deferredStatus = status;
+            }
+            if (this.loadedDeferredStatus != null && this.loadedDeferredStatus.ordinal() > status.ordinal()) {
+                ChunkPos pos1 = this.getPos();
+                if (status.getPrev() != null) {
+                    ItemTicket ticket = new ItemTicket(TicketTypeExtension.VANILLA_DEFERRED_LOAD, pos1, null);
+                    this.chunkSystem.addTicket0(
+                            pos1,
+                            status, ticket
+                    );
+                    this.chunkSystem.removeTicket0(
+                            pos1,
+                            this.loadedDeferredStatus, ticket
+                    );
+                    this.loadedDeferredStatus = status;
+                } else {
+                    this.chunkSystem.removeTicket(pos1, TicketTypeExtension.VANILLA_DEFERRED_LOAD, pos1, this.loadedDeferredStatus);
+                    this.loadedDeferredStatus = null;
+                }
+            }
+            this.deferredStatus = status;
+        }
+    }
+
+    public void triggerDeferredLoad(NewChunkStatus requestedStatus) {
+        if (Config.useLegacyScheduling) return;
+        synchronized (this) {
+            if (this.loadedDeferredStatus != null && this.loadedDeferredStatus.ordinal() >= requestedStatus.ordinal()) {
+                return;
+            }
+            if (this.deferredStatus == null || this.deferredStatus.ordinal() < requestedStatus.ordinal()) {
+                return;
+            }
+            NewChunkStatus ticketToDiscard = this.loadedDeferredStatus;
+            ChunkPos pos1 = this.getPos();
+            if (ticketToDiscard != null) {
+                ItemTicket ticket = new ItemTicket(TicketTypeExtension.VANILLA_DEFERRED_LOAD, pos1, null);
+                this.chunkSystem.addTicket0(
+                        pos1,
+                        requestedStatus, ticket
+                );
+                this.chunkSystem.removeTicket0(
+                        pos1,
+                        ticketToDiscard, ticket
+                );
+            } else {
+                ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, NewChunkHolderVanillaInterface> holder1 = this.chunkSystem.addTicket(pos1, TicketTypeExtension.VANILLA_DEFERRED_LOAD, pos1, requestedStatus, null);
+                Assertions.assertTrue(holder1 == this.newHolder);
+            }
+            this.loadedDeferredStatus = requestedStatus;
+        }
+    }
+
+    @Override
+    public CompletableFuture<OptionalChunk<Chunk>> load(ChunkStatus requestedStatus, ServerChunkLoadingManager chunkLoadingManager) {
+        NewChunkStatus status = NewChunkStatus.fromVanillaStatus(requestedStatus);
+        triggerDeferredLoad(status);
+        final CompletableFuture<Void> futureForStatus = this.newHolder.getFutureForStatus0(status);
+        return requestedStatus == ChunkStatus.FULL ? wrapOptionalChunkFuture(futureForStatus) : wrapOptionalChunkProtoFuture(futureForStatus);
+    }
+
+    @Override
+    public CompletableFuture<OptionalChunk<WorldChunk>> getTickingFuture() {
+        synchronized (this.newHolder) {
+            return wrapOptionalWorldChunkFuture(this.newHolder.getFutureForStatus0(NewChunkStatus.BLOCK_TICKING));
+        }
+    }
+
+    @Override
+    public CompletableFuture<OptionalChunk<WorldChunk>> getEntityTickingFuture() {
+        synchronized (this.newHolder) {
+            return wrapOptionalWorldChunkFuture(this.newHolder.getFutureForStatus0(NewChunkStatus.ENTITY_TICKING));
+        }
+    }
+
+    @Override
+    public CompletableFuture<OptionalChunk<WorldChunk>> getAccessibleFuture() {
+        synchronized (this.newHolder) {
+            return wrapOptionalWorldChunkFuture(this.newHolder.getFutureForStatus0(NewChunkStatus.SERVER_ACCESSIBLE));
+        }
+    }
+
+    @Nullable
+    @Override
+    public WorldChunk getWorldChunk() {
+        if (this.newHolder.getStatus().ordinal() >= NewChunkStatus.BLOCK_TICKING.ordinal()) {
+            return this.c2me$immediateWorldChunk();
+        } else {
+            return null;
+        }
+    }
+
+    @Override
+    public CompletableFuture<?> getPostProcessingFuture() {
+        return super.getPostProcessingFuture();
+    }
+
+    @Nullable
+    @Override
+    public WorldChunk getPostProcessedChunk() {
+        return super.getPostProcessedChunk();
+    }
+
+    @Override
+    public CompletableFuture<?> getSavingFuture() {
+        synchronized (this.newHolder) {
+            if (this.newHolder.isOpen()) {
+                return this.newHolder.getOpFuture();
+            } else {
+                return COMPLETED_VOID_FUTURE;
+            }
+        }
+    }
+
+    @Override
+    public boolean markForBlockUpdate(BlockPos pos) {
+        return super.markForBlockUpdate(pos);
+    }
+
+    @Override
+    public boolean markForLightUpdate(LightType lightType, int y) {
+        if (this.newHolder.getTargetStatus().ordinal() < NewChunkStatus.fromVanillaStatus(ChunkStatus.INITIALIZE_LIGHT).ordinal()) {
+            ChunkState state = this.newHolder.getItem().get();
+            if (state.chunk() != null && state.reachedStatus().isAtLeast(ChunkStatus.LIGHT)) state.chunk().markNeedsSaving();
+            return false;
+        }
+        return super.markForLightUpdate(lightType, y);
+    }
+
+    @Override
+    public void flushUpdates(WorldChunk chunk) {
+        super.flushUpdates(chunk);
+    }
+
+    @Override
+    public boolean hasPendingUpdates() {
+        return super.hasPendingUpdates();
+    }
+
+    @Override
+    public void combinePostProcessingFuture(CompletableFuture<?> postProcessingFuture) {
+        super.combinePostProcessingFuture(postProcessingFuture);
+    }
+
+    @Override
+    public ChunkLevelType getLevelType() {
+        return ChunkLevels.getType(this.getLevel());
+    }
+
+    @Override
+    public ChunkPos getPos() {
+        return this.newHolder.getKey();
+    }
+
+    @Override
+    public int getLevel() {
+        return ((NewChunkStatus) this.newHolder.getTargetStatus()).toVanillaLevel();
+    }
+
+    @Override
+    public int getCompletedLevel() {
+        return super.getCompletedLevel();
+    }
+
+    @Override
+    public void setLevel(int level) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected void updateFutures(ServerChunkLoadingManager chunkStorage, Executor executor) {
+    }
+
+    @Override
+    public boolean isAccessible() {
+        return this.newHolder.getStatus().ordinal() >= NewChunkStatus.SERVER_ACCESSIBLE.ordinal();
+    }
+
+    @Override
+    public boolean isSavable() {
+        if (this.newHolder.getStatus().ordinal() != this.newHolder.getTargetStatus().ordinal()) return false;
+        synchronized (this.newHolder) {
+            return !this.newHolder.isOpen() || !this.newHolder.isBusy();
+        }
+    }
+
+    @Override
+    public void updateAccessibleStatus() {
+    }
+
+    @Override
+    protected void updateStatus(ServerChunkLoadingManager chunkLoadingManager) {
+    }
+
+    @Override
+    public void replaceWith(WrapperProtoChunk chunk) {
+    }
+
+    @Override
+    public List<Pair<ChunkStatus, CompletableFuture<OptionalChunk<Chunk>>>> enumerateFutures() {
+        List<Pair<ChunkStatus, CompletableFuture<OptionalChunk<Chunk>>>> list = new ArrayList<>();
+
+        for (final ChunkStatus status : CHUNK_STATUSES) {
+            final CompletableFuture<Void> futureForStatus = this.newHolder.getFutureForStatus0(NewChunkStatus.fromVanillaStatus(status));
+            list.add(Pair.of(status, status == ChunkStatus.FULL ? wrapOptionalChunkFuture(futureForStatus) : wrapOptionalChunkProtoFuture(futureForStatus)));
+        }
+
+        return list;
+    }
+
+    @Override
+    public void incrementRefCount() {
+        super.incrementRefCount();
+    }
+
+    @Override
+    public void decrementRefCount() {
+        super.decrementRefCount();
+    }
+
+    private Chunk getChunkAtStatus0(ChunkStatus requestedStatus) {
+        ChunkState chunkState = this.newHolder.getItem().get();
+        return requestedStatus == ChunkStatus.FULL ? chunkState.chunk() : chunkState.protoChunk();
+    }
+
+    @Nullable
+    @Override
+    public Chunk getUncheckedOrNull(ChunkStatus requestedStatus) {
+        if (this.newHolder.getStatus().ordinal() >= NewChunkStatus.fromVanillaStatus(requestedStatus).ordinal()) {
+            return getChunkAtStatus0(requestedStatus);
+        }
+        return null;
+    }
+
+    @Nullable
+    @Override
+    public Chunk getOrNull(ChunkStatus requestedStatus) {
+        int requestedStatusOrdinal = NewChunkStatus.fromVanillaStatus(requestedStatus).ordinal();
+        if (this.newHolder.getTargetStatus().ordinal() >= requestedStatusOrdinal && this.newHolder.getStatus().ordinal() >= requestedStatusOrdinal) {
+            return getChunkAtStatus0(requestedStatus);
+        }
+        return null;
+    }
+
+    @Nullable
+    @Override
+    public Chunk getLatest() {
+        return this.newHolder.getItem().get().chunk();
+    }
+
+    @Nullable
+    @Override
+    public ChunkStatus getActualStatus() {
+        final Chunk chunk = this.getLatest();
+        return chunk != null ? chunk.getStatus() : null;
+    }
+
+    @Nullable
+    @Override
+    public ChunkStatus getLatestStatus() {
+        return ((NewChunkStatus) this.newHolder.getStatus()).getEffectiveVanillaStatus();
+    }
+
+    @Override
+    protected void combineSavingFuture(CompletableFuture<?> completableFuture) {
+        this.newHolder.submitOp(completableFuture.thenAccept(o -> {}));
+    }
+
+    @Override
+    protected void setCompletedLevel(int level) {
+        super.setCompletedLevel(level);
+    }
+
+    @Override
+    protected CompletableFuture<OptionalChunk<Chunk>> generate(ChunkGenerationStep step, ChunkLoadingManager chunkLoadingManager, BoundedRegionArray<AbstractChunkHolder> chunks) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected void clearLoader(ChunkLoader loader) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected void createLoader(ServerChunkLoadingManager chunkLoadingManager, @Nullable ChunkStatus requestedStatus) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected CompletableFuture<OptionalChunk<Chunk>> getOrCreateFuture(ChunkStatus status) {
+        NewChunkStatus status1 = NewChunkStatus.fromVanillaStatus(status);
+        triggerDeferredLoad(status1);
+        final CompletableFuture<Void> futureForStatus = this.newHolder.getFutureForStatus0(status1);
+        return status == ChunkStatus.FULL ? this.wrapOptionalChunkFuture(futureForStatus) : this.wrapOptionalChunkProtoFuture(futureForStatus);
+    }
+
+    @Override
+    protected void unload(@Nullable ChunkStatus from, ChunkStatus to) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected void unload(int statusIndex, CompletableFuture<OptionalChunk<Chunk>> previousFuture) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected void completeChunkFuture(ChunkStatus status, Chunk chunk) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Nullable
+    @Override
+    protected ChunkStatus getMaxPendingStatus(@Nullable ChunkStatus checkUpperBound) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected boolean progressStatus(ChunkStatus nextStatus) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    protected boolean cannotBeLoaded(ChunkStatus status) {
+        ChunkStatus chunkStatus = ((NewChunkStatus) this.newHolder.getTargetStatus()).getEffectiveVanillaStatus();
+        return chunkStatus == null || status.isLaterThan(chunkStatus);
+    }
+
+    @Override
+    public WorldChunk c2me$immediateWorldChunk() {
+        final Chunk chunk = this.newHolder.getItem().get().chunk();
+        if (chunk instanceof WorldChunk worldChunk) {
+            return worldChunk;
+        } else {
+            return null;
+        }
+    }
+
+    public ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, NewChunkHolderVanillaInterface> getBackingHolder() {
+        return this.newHolder;
+    }
+}

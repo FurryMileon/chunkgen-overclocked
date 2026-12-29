@@ -1,0 +1,198 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * This file is a part of Concurrent Chunk Management Engine,
+ * a mod designed to improve the chunk performance of Minecraft.
+ *
+ * Copyright (c) 2021-2026 ishland
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation, version 3 only.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.ishland.c2me.rewrites.chunksystem.common.statuses;
+
+import com.ishland.c2me.base.common.config.ModStatuses;
+import com.ishland.c2me.base.common.threadstate.ThreadInstrumentation;
+import com.ishland.c2me.base.mixin.access.IThreadedAnvilChunkStorage;
+import com.ishland.c2me.rewrites.chunksystem.common.ChunkLoadingContext;
+import com.ishland.c2me.rewrites.chunksystem.common.ChunkState;
+import com.ishland.c2me.rewrites.chunksystem.common.Config;
+import com.ishland.c2me.rewrites.chunksystem.common.NewChunkHolderVanillaInterface;
+import com.ishland.c2me.rewrites.chunksystem.common.NewChunkStatus;
+import com.ishland.c2me.rewrites.chunksystem.common.ducks.WorldChunkExtension;
+import com.ishland.c2me.rewrites.chunksystem.common.fapi.LifecycleEventInvoker;
+import com.ishland.c2me.rewrites.chunksystem.common.quirks.FlowableFluidUtils;
+import com.ishland.c2me.rewrites.chunksystem.common.threadstate.ChunkTaskWork;
+import com.ishland.flowsched.scheduler.Cancellable;
+import com.ishland.flowsched.scheduler.ItemHolder;
+import com.ishland.flowsched.scheduler.KeyStatusPair;
+import com.ishland.flowsched.util.Assertions;
+import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+import it.unimi.dsi.fastutil.shorts.ShortList;
+import it.unimi.dsi.fastutil.shorts.ShortListIterator;
+import net.minecraft.block.BlockState;
+import net.minecraft.fluid.FlowableFluid;
+import net.minecraft.fluid.FluidState;
+import net.minecraft.server.world.ChunkLevelType;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.collection.BoundedRegionArray;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.ChunkRegion;
+import net.minecraft.world.chunk.AbstractChunkHolder;
+import net.minecraft.world.chunk.ChunkGenerationSteps;
+import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.world.chunk.ProtoChunk;
+import net.minecraft.world.chunk.WorldChunk;
+
+import java.util.concurrent.CompletableFuture;
+
+public class ServerBlockTicking extends NewChunkStatus {
+
+    private static final KeyStatusPair<ChunkPos, ChunkState, ChunkLoadingContext>[] deps;
+
+    static {
+        deps = new KeyStatusPair[] {
+                new KeyStatusPair<>(new ChunkPos(-1, -1), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(-1, 0), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(-1, 1), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(0, -1), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(0, 1), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(1, -1), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(1, 0), NewChunkStatus.SERVER_ACCESSIBLE),
+                new KeyStatusPair<>(new ChunkPos(1, 1), NewChunkStatus.SERVER_ACCESSIBLE),
+        };
+    }
+
+    public ServerBlockTicking(int ordinal) {
+        super(ordinal, ChunkStatus.FULL);
+    }
+
+    @Override
+    public Completable upgradeToThis(ChunkLoadingContext context, Cancellable cancellable) {
+        if (Config.filterFluidPostProcessing) {
+            try {
+                filterFluidTicks(context);
+            } catch (Throwable t) {
+                t.printStackTrace();
+            }
+        }
+        return Completable
+                .fromRunnable(() -> {
+                    Assertions.assertTrue(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor().isOnThread());
+
+                    try (var ignored = ThreadInstrumentation.getCurrent().begin(new ChunkTaskWork(context, this, true))) {
+                        final WorldChunk chunk = (WorldChunk) context.holder().getItem().get().chunk();
+                        ServerWorld serverWorld = ((IThreadedAnvilChunkStorage) context.tacs()).getWorld();
+                        chunk.runPostProcessing(serverWorld);
+                        serverWorld.disableTickSchedulers(chunk);
+                        sendChunkToPlayer(context);
+                        ((WorldChunkExtension) chunk).c2me$setBlockTicking(true);
+                        if (ModStatuses.fabric_lifecycle_events_v1) {
+                            LifecycleEventInvoker.invokeChunkLevelTypeChange(serverWorld, chunk, ChunkLevelType.FULL, ChunkLevelType.BLOCK_TICKING);
+                        }
+                    }
+                })
+                .subscribeOn(Schedulers.from(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor()));
+    }
+
+    private static void filterFluidTicks(ChunkLoadingContext context) {
+        final WorldChunk chunk = (WorldChunk) context.holder().getItem().get().chunk();
+        ChunkPos pos = context.holder().getKey();
+
+        ChunkRegion region = null;
+        ShortList[] postProcessingLists = chunk.getPostProcessingLists();
+        for (int i = 0; i < postProcessingLists.length; i++) {
+            if (postProcessingLists[i] != null) {
+                for (ShortListIterator iterator = postProcessingLists[i].iterator(); iterator.hasNext(); ) {
+                    short short_ = iterator.nextShort();
+                    BlockPos blockPos = ProtoChunk.joinBlockPos(short_, chunk.sectionIndexToCoord(i), chunk.getPos());
+                    BlockState blockState = chunk.getBlockState(blockPos);
+                    FluidState fluidState = blockState.getFluidState();
+                    if (!fluidState.isEmpty() && fluidState.getFluid() instanceof FlowableFluid) {
+                        if (region == null) {
+                            BoundedRegionArray<AbstractChunkHolder> holders = BoundedRegionArray.create(pos.x(), pos.z(), 1,
+                                    (x, z) -> context.theChunkSystem().getHolder(new ChunkPos(x, z)).getUserData().get());
+                            region = new ChunkRegion(((IThreadedAnvilChunkStorage) context.tacs()).getWorld(), holders,
+                                    ChunkGenerationSteps.GENERATION.get(ChunkStatus.FEATURES), chunk);
+                        }
+                        if (!FlowableFluidUtils.needsPostProcessing(region, blockPos, blockState, fluidState)) {
+                            iterator.remove();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void sendChunkToPlayer(ChunkLoadingContext context) {
+        final WorldChunk chunk = (WorldChunk) context.holder().getItem().get().chunk();
+        NewChunkHolderVanillaInterface holderVanillaInterface = context.holder().getUserData().get();
+        CompletableFuture<?> completableFuturexx = holderVanillaInterface.getPostProcessingFuture();
+        if (completableFuturexx.isDone()) {
+            ((IThreadedAnvilChunkStorage) context.tacs()).invokeSendToPlayers(holderVanillaInterface, chunk);
+        } else {
+            completableFuturexx.thenAcceptAsync(v -> ((IThreadedAnvilChunkStorage) context.tacs()).invokeSendToPlayers(holderVanillaInterface, chunk), ((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor());
+        }
+    }
+
+    @Override
+    public Completable postUpgradeToThis(ChunkLoadingContext context) {
+        return Completable.complete();
+    }
+
+    @Override
+    public Completable preDowngradeFromThis(ChunkLoadingContext context, Cancellable cancellable) {
+        return Completable.complete();
+    }
+
+    @Override
+    public Completable downgradeFromThis(ChunkLoadingContext context, Cancellable cancellable) {
+        ServerWorld serverWorld = ((IThreadedAnvilChunkStorage) context.tacs()).getWorld();
+        final WorldChunk chunk = (WorldChunk) context.holder().getItem().get().chunk();
+        ((WorldChunkExtension) chunk).c2me$setBlockTicking(false);
+        if (ModStatuses.fabric_lifecycle_events_v1 && LifecycleEventInvoker.needsInvokeChunkLevelTypeChange()) {
+            return Completable
+                    .fromRunnable(() -> {
+                        Assertions.assertTrue(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor().isOnThread());
+
+                        try (var ignored = ThreadInstrumentation.getCurrent().begin(new ChunkTaskWork(context, this, false))) {
+                            LifecycleEventInvoker.invokeChunkLevelTypeChange(serverWorld, chunk, ChunkLevelType.BLOCK_TICKING, ChunkLevelType.FULL);
+                        }
+                    })
+                    .subscribeOn(Schedulers.from(((IThreadedAnvilChunkStorage) context.tacs()).getMainThreadExecutor()));
+        }
+        return Completable.complete();
+    }
+
+    @Override
+    public KeyStatusPair<ChunkPos, ChunkState, ChunkLoadingContext>[] getDependencies(ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, ?> holder) {
+        return relativeToAbsoluteDependencies(holder, deps);
+    }
+
+    @Override
+    public KeyStatusPair<ChunkPos, ChunkState, ChunkLoadingContext>[] getDependenciesToRemove(ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, ?> holder) {
+        return EMPTY_DEPENDENCIES;
+    }
+
+    @Override
+    public KeyStatusPair<ChunkPos, ChunkState, ChunkLoadingContext>[] getDependenciesToAdd(ItemHolder<ChunkPos, ChunkState, ChunkLoadingContext, ?> holder) {
+        return EMPTY_DEPENDENCIES;
+    }
+
+    @Override
+    public String toString() {
+        return "Block Ticking";
+    }
+}

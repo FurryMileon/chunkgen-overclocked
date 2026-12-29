@@ -1,0 +1,11 @@
+[{
+  "id": "repurposed_structures.placement",
+  "mod": "repurposed_structures",
+  "version": "7.9.2+26.4-fabric",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "concurrent template placements can change each other's rotation and processors",
+  "mixins": ["NbtFeatureMixin"],
+  "hashes": {
+    "com.telepathicgrunt.repurposedstructures.world.features.NbtFeature": "b324b22894f89d8d95eb76901a691aef9391f76ae9693f2879b8e778d8b6f4e0"
+  }
+}]

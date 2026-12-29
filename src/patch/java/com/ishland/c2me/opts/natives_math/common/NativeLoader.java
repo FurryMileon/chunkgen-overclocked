@@ -1,0 +1,202 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * This file is a part of Concurrent Chunk Management Engine,
+ * a mod designed to improve the chunk performance of Minecraft.
+ *
+ * Copyright (c) 2021-2026 ishland
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation, version 3 only.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.ishland.c2me.opts.natives_math.common;
+
+import com.ishland.c2me.base.common.NibblePacker;
+import io.github.furrymileon.overclocked.C2meSettings;
+import io.netty.util.internal.SystemPropertyUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.foreign.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
+
+public class NativeLoader {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(NativeLoader.class);
+
+    public static final String NORMALIZED_ARCH = normalizeArch(SystemPropertyUtil.get("os.arch", ""));
+    public static final String NORMALIZED_OS = normalizeOs(SystemPropertyUtil.get("os.name", ""));
+
+    private static final Arena arena = Arena.ofAuto();
+    public static final SymbolLookup lookup;
+    public static final Linker linker = Linker.nativeLinker();
+    public static final ISATarget currentMachineTarget;
+
+    static {
+        String libName = String.format("%s-%s-%s", NORMALIZED_OS, NORMALIZED_ARCH, System.mapLibraryName("chunkgen-overclocked"));
+        lookup = load0(libName);
+        if (lookup == null) {
+            currentMachineTarget = null;
+        } else {
+            try {
+                LOGGER.info("Attempting to call native library. If your game crashes right after this point, native acceleration may not be available for your system.");
+                int level = (int) linker.downcallHandle(
+                        lookup.find("c2me_natives_get_system_isa").get(),
+                        FunctionDescriptor.of(
+                                ValueLayout.JAVA_INT,
+                                ValueLayout.JAVA_BOOLEAN
+                        )
+                ).invokeExact(C2meSettings.allowWideVectors());
+                ISATarget target = (ISATarget) ISATarget.getInstance().getEnumConstants()[level];
+                while (!target.isNativelySupported()) target = (ISATarget) ISATarget.getInstance().getEnumConstants()[target.ordinal() - 1];
+                currentMachineTarget = target;
+                LOGGER.info("Detected maximum supported ISA target: {}", currentMachineTarget);
+                lookup.find("c2me_natives_pack_nibbles" + currentMachineTarget.getSuffix()).ifPresent(address ->
+                        NibblePacker.provider = new NibblePacker(linker.downcallHandle(address,
+                                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+                                        ValueLayout.ADDRESS), Linker.Option.critical(true))));
+                try {
+                    var compressors = new NativeRegionDeflater.Pool(lookup, linker);
+                    com.ishland.c2me.base.common.RegionDeflater.provider = compressors::acquire;
+                } catch (Throwable failure) {
+                    if (failure instanceof VirtualMachineError error) throw error;
+                    LOGGER.warn("Native region compressor unavailable, keeping the game codec", failure);
+                }
+            } catch (Throwable e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+    public static String getAvailabilityString() {
+        if (lookup != null) {
+            return String.format("Available, with ISA target %s", currentMachineTarget);
+        } else {
+            return "Unavailable";
+        }
+    }
+
+    private static SymbolLookup load0(String libName) {
+        try (final InputStream in = NativeLoader.class.getClassLoader().getResourceAsStream(libName)) {
+            if (in == null) {
+                LOGGER.warn("Cannot find native library {}, possibly unsupported platform for native acceleration", libName);
+                return null;
+            }
+            final Path tempFile;
+            if (Boolean.getBoolean("vectorizedgen.preserveNative")) {
+                tempFile = Path.of(".", libName);
+            } else {
+                tempFile = Files.createTempFile(null, libName);
+                tempFile.toFile().deleteOnExit();
+            }
+            Files.copy(in, tempFile, StandardCopyOption.REPLACE_EXISTING);
+            return SymbolLookup.libraryLookup(tempFile, arena);
+        } catch (Throwable e) {
+            LOGGER.warn("Failed to load native library", e);
+            return null;
+        }
+    }
+
+    private static String normalize(String value) {
+        return value.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "");
+    }
+
+    private static String normalizeArch(String value) {
+        value = normalize(value);
+        if (value.matches("^(x8664|amd64|ia32e|em64t|x64)$")) {
+            return "x86_64";
+        }
+        if (value.matches("^(x8632|x86|i[3-6]86|ia32|x32)$")) {
+            return "x86_32";
+        }
+        if (value.matches("^(ia64|itanium64)$")) {
+            return "itanium_64";
+        }
+        if (value.matches("^(sparc|sparc32)$")) {
+            return "sparc_32";
+        }
+        if (value.matches("^(sparcv9|sparc64)$")) {
+            return "sparc_64";
+        }
+        if (value.matches("^(arm|arm32)$")) {
+            return "arm_32";
+        }
+        if ("aarch64".equals(value)) {
+            return "aarch_64";
+        }
+        if (value.matches("^(ppc|ppc32)$")) {
+            return "ppc_32";
+        }
+        if ("ppc64".equals(value)) {
+            return "ppc_64";
+        }
+        if ("ppc64le".equals(value)) {
+            return "ppcle_64";
+        }
+        if ("s390".equals(value)) {
+            return "s390_32";
+        }
+        if ("s390x".equals(value)) {
+            return "s390_64";
+        }
+        if ("loongarch64".equals(value)) {
+            return "loongarch_64";
+        }
+
+        return "unknown";
+    }
+
+    private static String normalizeOs(String value) {
+        value = normalize(value);
+        if (value.startsWith("aix")) {
+            return "aix";
+        }
+        if (value.startsWith("hpux")) {
+            return "hpux";
+        }
+        if (value.startsWith("os400")) {
+            if (value.length() <= 5 || !Character.isDigit(value.charAt(5))) {
+                return "os400";
+            }
+        }
+        if (value.startsWith("linux")) {
+            return "linux";
+        }
+        if (value.startsWith("macosx") || value.startsWith("osx") || value.startsWith("darwin")) {
+            return "osx";
+        }
+        if (value.startsWith("freebsd")) {
+            return "freebsd";
+        }
+        if (value.startsWith("openbsd")) {
+            return "openbsd";
+        }
+        if (value.startsWith("netbsd")) {
+            return "netbsd";
+        }
+        if (value.startsWith("solaris") || value.startsWith("sunos")) {
+            return "sunos";
+        }
+        if (value.startsWith("windows")) {
+            return "windows";
+        }
+
+        return "unknown";
+    }
+
+}

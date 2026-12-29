@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "chunkgen_overclocked",
+  "name": "Chunkgen Overclocked",
+  "version": "${version}",
+  "description": "Checked world-generation optimizations for C2ME and ScalableLux.",
+  "authors": ["FurryMileon"],
+  "contact": {
+    "homepage": "https://github.com/FurryMileon/chunkgen-overclocked",
+    "sources": "https://github.com/FurryMileon/chunkgen-overclocked",
+    "issues": "https://github.com/FurryMileon/chunkgen-overclocked/issues"
+  },
+  "license": "LGPL-3.0-only",
+  "environment": "*",
+  "mixins": ["chunkgen_overclocked.mixins.json"],
+  "accessWidener": "chunkgen_overclocked.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "java": ">=25",
+    "minecraft": "26.4.1",
+    "c2me": ">=0.4.2-alpha.0.175"
+  },
+  "suggests": { "scalablelux": "*" }
+}

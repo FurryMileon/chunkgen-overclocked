@@ -1,0 +1,68 @@
+repositories {
+    maven { url = 'https://repo.codemc.io/repository/relativitymc/' }
+}
+configurations {
+    intermediary
+    modernYarn
+}
+dependencies {
+    intermediary 'org.relativitymc:intermediary:26.4.1:v2'
+    modernYarn 'org.relativitymc:modern-yarn:26.4.1+build.1:v2'
+    toolsImplementation('net.fabricmc:tiny-remapper:0.15.0') { transitive = false }
+    toolsImplementation 'net.fabricmc:mapping-io:0.8.0'
+}
+
+def mapped = file('build/yarn')
+def named = file('build/yarn/named.jar')
+def prepare = tasks.register('preparePatches', JavaExec) {
+    dependsOn toolsClasses
+    classpath = sourceSets.tools.runtimeClasspath
+    mainClass = 'io.github.furrymileon.overclocked.Remap'
+    maxHeapSize = '2G'
+    inputs.files(configurations.intermediary, configurations.modernYarn)
+    outputs.dir(mapped)
+    doFirst {
+        args mapped, configurations.intermediary.singleFile, configurations.modernYarn.singleFile
+        args sourceSets.main.compileClasspath.filter { it.name.startsWith('minecraft-merged') || it.name.startsWith('c2me-fabric-') }.files
+    }
+}
+sourceSets {
+    patch {
+        compileClasspath = files(named) + sourceSets.main.output.classesDirs + sourceSets.main.compileClasspath
+    }
+}
+compilePatchJava.dependsOn prepare
+
+def names = tasks.register('worldgenNames', com.ishland.c2me.gradle.WorldgenNamesTask) {
+    classes.from(sourceSets.patch.java.classesDirectory)
+    classpath.from(sourceSets.patch.compileClasspath)
+    mappings.from(file('build/yarn/joined.tiny'))
+    output = layout.buildDirectory.dir('generated/worldgenNames')
+}
+
+tasks.register('mapPatches', JavaExec) {
+    dependsOn patchClasses
+    classpath = sourceSets.tools.runtimeClasspath
+    mainClass = 'io.github.furrymileon.overclocked.Remap'
+    inputs.files(sourceSets.patch.output.classesDirs, named)
+    outputs.file(file('build/patches.jar'))
+    args mapped, sourceSets.patch.output.classesDirs.singleFile
+}
+processResources { from(names) }
+
+['linux-x86_64': 'libc2me-opts-natives-math.so', 'windows-x86_64': 'libc2me-opts-natives-math.dll'].each { platform, lib ->
+    def output = file("build/native/${platform}")
+    def binary = tasks.register("buildNative${platform}", Exec) {
+        inputs.dir('src/patch/c')
+        outputs.file(new File(output, lib))
+        def toolchain = file("src/patch/c/targets/${platform}.cmake")
+        doFirst {
+            providers.exec { commandLine 'cmake', '-S', 'src/patch/c', '-B', output,
+                    "-DCMAKE_TOOLCHAIN_FILE=$toolchain", '-DCMAKE_BUILD_TYPE=RelWithDebInfo' }.result.get()
+        }
+        commandLine 'cmake', '--build', output, '--parallel', '4'
+    }
+    processResources {
+        from(binary) { rename { "${platform}-" + (platform.startsWith('windows') ? '' : 'lib') + 'chunkgen-overclocked.' + lib.tokenize('.').last() } }
+    }
+}

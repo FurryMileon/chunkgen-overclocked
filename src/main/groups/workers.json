@@ -1,0 +1,9 @@
+[{
+  "id": "c2me.workers",
+  "mod": "c2me",
+  "version": "0.4.2-alpha.0.175+26.4.1",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "16 to 28 workers raised FULL throughput from 3662 to 4712 chunks/s on a 32-thread server",
+  "mixins": ["WorkerBudgetMixin"],
+  "targets": ["com.ishland.c2me.base.common.GlobalExecutors#<clinit>", "com.ishland.c2me.base.ModuleEntryPoint#<clinit>"]
+}]

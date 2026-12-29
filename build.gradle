@@ -1,0 +1,85 @@
+import java.security.MessageDigest
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+group = 'io.github.furrymileon'
+version = '1.0.0'
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+def pin = { name, url, sha256 ->
+    def jar = file(".deps/${name}.jar")
+    if (!jar.exists()) {
+        if (gradle.startParameter.offline) throw new GradleException("Missing $jar; run once online")
+        jar.parentFile.mkdirs()
+        new URI(url).toURL().withInputStream { jar.bytes = it.bytes }
+    }
+    if (MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() != sha256) {
+        throw new GradleException("Incorrect SHA-256: $jar")
+    }
+    jar
+}
+def c2me = pin('c2me', 'https://cdn.modrinth.com/data/VSNURh3q/versions/vzQuYLE3/c2me-fabric-mc26.4.1-0.4.2-alpha.0.175.jar',
+        '89047f9e60d644fcfd168f36babedebb60a7a79fb1137efcdea2eaeae79613d4')
+def lux = pin('scalablelux', 'https://cdn.modrinth.com/data/Ps1zyz6x/versions/L9ECf5wf/ScalableLux-fabric-mc26.4.1-0.3.0-alpha.0.11-all.jar',
+        'c3540b0b05c392dd020c1f0608c40616b67ecc244f35b1585f91252d29d2c96c')
+def compilerAccess = file('.deps/compile.accesswidener')
+def baseModule = zipTree(c2me).matching { include 'META-INF/jars/*-base-*.jar' }.singleFile
+def baseAccess = zipTree(baseModule).matching { include 'c2me-base.accesswidener' }.singleFile
+compilerAccess.text = file('src/main/resources/chunkgen_overclocked.accesswidener').text + '\n' +
+        baseAccess.readLines().drop(1).join('\n')
+loom.accessWidenerPath = compilerAccess
+
+def modules = tasks.register('extractModules', Sync) {
+    from(zipTree(c2me)) { include 'META-INF/jars/*.jar' }
+    into layout.buildDirectory.dir('official')
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.4.1'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    compileOnly files(lux, c2me)
+    compileOnly files(fileTree('build/official/META-INF/jars') { include '*.jar' }).builtBy(modules)
+    testImplementation platform('org.junit:junit-bom:5.11.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets {
+    tools {
+        compileClasspath += sourceSets.main.output.classesDirs + sourceSets.main.compileClasspath
+        runtimeClasspath += compileClasspath
+    }
+}
+
+def registry = tasks.register('compileGroups', JavaExec) {
+    dependsOn toolsClasses
+    classpath = sourceSets.tools.runtimeClasspath
+    mainClass = 'io.github.furrymileon.overclocked.CompileGroups'
+    def groups = file('src/main/groups')
+    def output = file('build/groups')
+    def game = new File(gradle.gradleUserHomeDir, 'caches/fabric-loom/26.4.1')
+    def server = new File(game, 'minecraft-extracted_server.jar')
+    def client = new File(game, 'minecraft-client.jar')
+    def patches = file('build/patches.jar')
+    inputs.files(fileTree(groups), server, client, patches)
+    dependsOn 'mapPatches'
+    outputs.dir(output)
+    doFirst { project.delete(output) }
+    args groups, output, patches, server, client
+}
+processResources {
+    from(registry)
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+jar {
+    from('LICENSE', 'NOTICE')
+    from('src/patch/c/vendor/libdeflate/COPYING') {
+        into 'META-INF/licenses'
+        rename { 'libdeflate.txt' }
+    }
+}
+test { useJUnitPlatform() }
+
+apply from: 'gradle/patches.gradle'
