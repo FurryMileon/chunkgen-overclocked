@@ -1,0 +1,40 @@
+Chunkgen Overclocked, Copyright (c) 2026 FurryMileon
+
+Licensed under LGPL-3.0-only (see LICENSE).
+
+C2ME and ScalableLux optimizations adapted from the following forks:
+https://github.com/FurryMileon/C2ME-fabric (perf/series-2, ef8f3962)
+https://github.com/FurryMileon/ScalableLux (perf/light-2, 38f32167)
+Their upstream projects are RelativityMC/C2ME-fabric (ishland) and
+RelativityMC/ScalableLux (Spottedleaf and ishland). Respectively LGPL-3.0-only;
+no code from C2ME's proprietary c2me-opts-accel-opencl module is used.
+
+The native region encoder includes a modified subset of libdeflate 1.27
+(Copyright 2016 Eric Biggers and 2024 Google LLC, MIT). Its license is in
+META-INF/licenses/libdeflate.txt in the jar and src/patch/c/vendor/libdeflate/COPYING
+in the source distribution.
+
+Scheduling changes adapted from https://github.com/FurryMileon/FlowSched
+(perf/series-2, 4a9c87e), originally by ishland:
+
+MIT License
+
+Copyright (c) 2023 ishland
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
