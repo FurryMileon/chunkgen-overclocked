@@ -1,0 +1,83 @@
+package io.github.furrymileon.overclocked;
+
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassWriter;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+
+import static io.github.furrymileon.overclocked.Registry.State.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.objectweb.asm.Opcodes.*;
+
+class RegistryTest {
+    private static byte[] fixture(int value) {
+        var out = new ClassWriter(0);
+        out.visit(V25, ACC_PUBLIC, "example/Test", null, "java/lang/Object", null);
+        for (var desc : List.of("()I", "(I)I")) {
+            var method = out.visitMethod(ACC_PUBLIC | ACC_STATIC, "get", desc, null, null);
+            method.visitCode();
+            method.visitLdcInsn(desc.equals("()I") ? value : 4);
+            method.visitInsn(IRETURN);
+            method.visitMaxs(1, 1);
+            method.visitEnd();
+        }
+        out.visitEnd();
+        return out.toByteArray();
+    }
+
+    private static final String TARGET = "example.Test#get";
+    private static final byte[] ORIGINAL = fixture(17);
+    private static final String MOD = "c2me";
+    private static final String VERSION = "0.4.2-alpha.0.175+26.4.1";
+
+    private static Registry.Group group(String id, String desc) {
+        String target = TARGET + desc;
+        return new Registry.Group(id, MOD, VERSION, "example.Integrated", List.of(id), List.of("old." + id),
+                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work");
+    }
+
+    private static Registry registry(String version, byte[] target, boolean integrated, Properties config) {
+        return new Registry(new Registry.Group[]{group("first", "()I"), group("second", "(I)I")},
+                new Registry.Installation() {
+                    public String version(String mod) { return version; }
+                    public byte[] read(String name) {
+                        return switch (name) {
+                            case "example.Integrated" -> integrated ? ORIGINAL : null;
+                            case "example.Test" -> target;
+                            default -> fail(name);
+                        };
+                    }
+                }, config);
+    }
+
+    @Test void changingOneOverloadDoesNotDisableTheOtherOrCancelTheWrongOriginal() {
+        var changed = fixture(18);
+        var registry = registry(VERSION, changed, false, new Properties());
+        assertEquals(SUSPENDED, registry.statuses().iterator().next().state());
+        assertEquals(java.util.Set.of("second"), registry.mixins);
+        assertEquals(java.util.Set.of("old.second"), registry.cancelled);
+        assertNotEquals(Fingerprint.digest(ORIGINAL, TARGET), Fingerprint.digest(changed, TARGET));
+        assertNull(Fingerprint.digest(changed, TARGET + "(I)V"));
+    }
+
+    @Test void unrecognizedVersionSuspendsEvenIfTheBytecodeMatches() {
+        var registry = registry(VERSION + ".1", ORIGINAL, false, new Properties());
+        registry.statuses().forEach(s -> assertEquals(SUSPENDED, s.state()));
+        assertTrue(registry.cancelled.isEmpty());
+    }
+
+    @Test void recognizedForkAndMissingOptionalModAreNotErrors() {
+        registry("custom", ORIGINAL, true, new Properties()).statuses().forEach(s -> assertEquals(OFF, s.state()));
+        registry(null, null, false, new Properties()).statuses().forEach(s -> assertEquals(OFF, s.state()));
+    }
+
+    @Test void userSwitchWinsOverMismatch() {
+        Properties config = new Properties();
+        config.setProperty("first", "false");
+        var registry = registry(VERSION, fixture(19), false, config);
+        assertEquals(OFF, registry.statuses().iterator().next().state());
+        assertTrue(registry.enabled("second"));
+    }
+}
