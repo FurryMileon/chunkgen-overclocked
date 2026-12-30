@@ -8,26 +8,10 @@ import java.util.Map;
 
 public final class Suspensions {
     private static final String ID = "chunkgen_overclocked";
-    private static final ThreadLocal<String> REASON = new ThreadLocal<>();
     private static final Map<String, Registry.Status> failures = new LinkedHashMap<>();
     private static final Map<String, java.util.Set<String>> hooks = new LinkedHashMap<>();
     private static volatile int pending;
     private static boolean started;
-
-    public static void cause(String detail) {
-        REASON.set(detail);
-    }
-
-    public static boolean checked(boolean supported, String group) {
-        if (!supported) {
-            String detail = REASON.get();
-            if (detail != null) {
-                REASON.remove();
-                record(group, detail);
-            }
-        }
-        return supported;
-    }
 
     public static void overwritten(String mixin, String reason) {
         String prefix = "io.github.furrymileon.overclocked.mixin.";

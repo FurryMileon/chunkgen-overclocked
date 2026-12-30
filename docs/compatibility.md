@@ -11,6 +11,7 @@ Use Fabric for Minecraft 26.4.1 with Java 25 and C2ME .175. ScalableLux .11 is o
 - Lithium keeps its block counts and random-tick index. ScalableLux inherits sky light across omitted air sections on reload.
 - WorldWeaver 26.401.4 keeps its structure shaping and surface rules with the terrain optimizations enabled. Its jigsaw hooks receive real shape objects for the two shape operations they inspect; other structure shortcuts stay enabled. Wrappers that forward the same arguments without needing those objects can wrap the shortcut directly. BetterEnd 26.401.4 saves pillar heights one write at a time when `betterend.world-state` is enabled.
 - A foreign precipitation rule still runs at each position in the snow-and-freeze feature. The snow scan stays enabled; the whole-chunk skip only applies to unmodified precipitation.
+- Region reads and biome palettes use holder identity, so changes to a holder's `equals` or `hashCode` alone do not disable those shortcuts. Checks still reject changes to the holder methods the shortcuts rely on.
 - With a foreign holder lookup, the scheduler reuses a neighborhood only when both generation stages have all of its holders pinned. Map lookups that are needed still take the original path.
 
 ## Known problems
@@ -21,7 +22,7 @@ Some Fabrolia versions can warn that FastUtil's `Object2LongOpenHashMap` loaded 
 
 Run `./gradlew build` with Java 25, CMake, Clang, LLVM and lld. `tools/parity.sh OUTPUT` compares terrain, features, lighting and reloads. Set `C2ME_RIG` to the C2ME test rig directory with an accepted Minecraft EULA. Set `LANE` only if you want to use a launcher that takes a profile name followed by the command. Give each check a fresh output directory.
 
-Use `tools/first-start.py OUTPUT --server FABRIC_SERVER --jar RELEASE_JAR` to generate and save 289 chunks and check them after a restart. Set `PACKS` for the world generation and large packs, and `OWNER_MODS` for the server mod directory, or select a setup with `--case`.
+Use `tools/first-start.py OUTPUT --server FABRIC_SERVER --jar RELEASE_JAR` to generate and save 289 chunks and check them after a restart. Set `PACKS` for the world generation and large packs, and `OWNER_MODS` for the server mod directory, or select a setup with `--case`. Use `--existing-world WORLD` with the owner case to start from a copy of a saved world.
 
 Mod conflicts are checked at startup. A check that needs live world data can still update `/chunkgen status` or log a warning during play.
 

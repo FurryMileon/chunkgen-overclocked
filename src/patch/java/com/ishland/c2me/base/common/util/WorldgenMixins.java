@@ -21,6 +21,7 @@
 
 package com.ishland.c2me.base.common.util;
 
+import io.github.furrymileon.overclocked.Suspensions;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,13 +45,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 public final class WorldgenMixins {
     private static final String EVERYTHING = "*";
     private static final Logger LOGGER = LoggerFactory.getLogger("C2ME Worldgen");
-    private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
     private static final String NAMES = "c2me-worldgen-names.tsv";
 
     private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast) {}
@@ -70,11 +69,19 @@ public final class WorldgenMixins {
     }
 
     public static boolean unmodified(Class<?>... types) {
-        return unmodifiedExcept(WorldgenMixins::allowed, types);
+        return unmodified(types, null);
+    }
+
+    public static boolean unmodified(Class<?>[] types, String group) {
+        return unmodifiedExcept(WorldgenMixins::allowed, types, group);
     }
 
     public static boolean unmodifiedIncludingAdditions(Class<?> type) {
-        if (!unmodified(type)) return false;
+        return unmodifiedIncludingAdditions(type, null);
+    }
+
+    public static boolean unmodifiedIncludingAdditions(Class<?> type, String group) {
+        if (!check(type, WorldgenMixins::allowed, null, Scope.ALL, Set.of(), group)) return false;
         for (Method method : type.getDeclaredMethods()) {
             MixinMerged origin = method.getDeclaredAnnotation(MixinMerged.class);
             if (origin == null) continue;
@@ -113,24 +120,50 @@ public final class WorldgenMixins {
     }
 
     public static boolean unmodifiedExcept(Predicate<String> trusted, Class<?>... types) {
+        return unmodifiedExcept(trusted, types, null);
+    }
+
+    public static boolean unmodifiedExcept(Predicate<String> trusted, Class<?>[] types, String group) {
         for (Class<?> type : types) {
-            if (!check(type, trusted, null, false)) return false;
+            if (!check(type, trusted, null, Scope.ALL, Set.of(), group)) return false;
         }
         return true;
     }
 
     public static boolean unmodified(Class<?> type, String method, String... methods) {
-        return check(type, WorldgenMixins::allowed, false, method, methods);
+        return unmodified(type, method, methods, null);
+    }
+
+    public static boolean unmodified(Class<?> type, String method, String[] methods, String group) {
+        return check(type, WorldgenMixins::allowed, Scope.ALL, method, methods, group);
     }
 
     public static boolean unmodifiedExcept(Predicate<String> compatible, Class<?> type, String method, String... methods) {
-        return check(type, name -> allowed(name) || compatible.test(name), false, method, methods);
+        return unmodifiedExcept(compatible, type, method, methods, null);
+    }
+
+    public static boolean unmodifiedExcept(Predicate<String> compatible, Class<?> type, String method,
+                                           String[] methods, String group) {
+        return check(type, name -> allowed(name) || compatible.test(name), Scope.ALL, method, methods, group);
     }
 
     public static boolean unmodifiedOutsideQueries(Class<?> type, String... methods) {
+        return unmodifiedOutsideQueries(type, methods, null);
+    }
+
+    public static boolean unmodifiedOutsideQueries(Class<?> type, String[] methods, String group) {
         Set<String> names = new HashSet<>();
         for (String method : methods) if (!runtimeNames(type, method, names)) return false;
-        return check(type, WorldgenMixins::allowed, null, Scope.ALL, names);
+        return check(type, WorldgenMixins::allowed, null, Scope.ALL, names, group);
+    }
+
+    // Use only where both the shortcut and the original storage use identity, not Object equality.
+    public static boolean unmodifiedForIdentityReads(Class<?> type) {
+        return unmodifiedForIdentityReads(type, null);
+    }
+
+    public static boolean unmodifiedForIdentityReads(Class<?> type, String group) {
+        return check(type, WorldgenMixins::allowed, null, Scope.ALL, Set.of("equals", "hashCode"), group);
     }
 
     public static boolean hasForeignQuery(Class<?> type, String method, String group) {
@@ -162,12 +195,16 @@ public final class WorldgenMixins {
     }
 
     public static boolean unmodifiedFastPath(Class<?> type) {
-        return check(type, WorldgenMixins::allowed, null, Scope.FAST);
+        return unmodifiedFastPath(type, null);
+    }
+
+    public static boolean unmodifiedFastPath(Class<?> type, String group) {
+        return check(type, WorldgenMixins::allowed, null, Scope.FAST, Set.of(), group);
     }
 
     public static boolean withForeignHooks(Predicate<String> compatible, String group, Class<?> type, String method) {
         Predicate<String> trusted = name -> allowed(name) || compatible.test(name);
-        if (!check(type, trusted, Scope.FAST, method, new String[0])) return false;
+        if (!check(type, trusted, Scope.FAST, method, new String[0], group)) return false;
         Set<String> names = new HashSet<>();
         if (!runtimeNames(type, method, names)) return false;
         var changes = CHANGES.get(type);
@@ -182,7 +219,11 @@ public final class WorldgenMixins {
     }
 
     public static boolean onlyWrapped(Class<?> type, String method, String... methods) {
-        return check(type, WorldgenMixins::allowed, true, method, methods);
+        return onlyWrapped(type, method, methods, null);
+    }
+
+    public static boolean onlyWrapped(Class<?> type, String method, String[] methods, String group) {
+        return check(type, WorldgenMixins::allowed, Scope.BODY, method, methods, group);
     }
 
     public static boolean hasWrapper(Class<?> type, String method) {
@@ -199,11 +240,8 @@ public final class WorldgenMixins {
         return false;
     }
 
-    private static boolean check(Class<?> type, Predicate<String> trusted, boolean bodies, String method, String[] methods) {
-        return check(type, trusted, bodies ? Scope.BODY : Scope.ALL, method, methods);
-    }
-
-    private static boolean check(Class<?> type, Predicate<String> trusted, Scope scope, String method, String[] methods) {
+    private static boolean check(Class<?> type, Predicate<String> trusted, Scope scope, String method, String[] methods,
+                                 String group) {
         final Set<String> names = new HashSet<>();
         if (!runtimeNames(type, method, names)) return false;
         for (String other : methods) {
@@ -216,7 +254,7 @@ public final class WorldgenMixins {
         while (!pending.isEmpty()) {
             final Class<?> next = pending.removeLast();
             if (next == null || next == Object.class || !seen.add(next)) continue;
-            unmodified &= check(next, trusted, names, scope);
+            unmodified &= check(next, trusted, names, scope, Set.of(), group);
             names.removeIf(name -> name.startsWith("<"));
             pending.add(next.getSuperclass());
             Collections.addAll(pending, next.getInterfaces());
@@ -224,16 +262,8 @@ public final class WorldgenMixins {
         return unmodified;
     }
 
-    private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, boolean bodies) {
-        return check(type, trusted, names, bodies ? Scope.BODY : Scope.ALL);
-    }
-
-    private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, Scope scope) {
-        return check(type, trusted, names, scope, Set.of());
-    }
-
     private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, Scope scope,
-                                 Set<String> excluded) {
+                                 Set<String> excluded, String group) {
         boolean unmodified = true;
         final Changes changes = CHANGES.get(type);
         var selected = switch (scope) {
@@ -252,9 +282,8 @@ public final class WorldgenMixins {
             changed.removeAll(harmless(mixin));
             if (changed.isEmpty()) continue;
             unmodified = false;
-            if (REPORTED.add(type.getName() + ' ' + mixin)) {
-                io.github.furrymileon.overclocked.Suspensions.cause(type.getName() + "#" + String.join(", ", changed)
-                        + " changed by " + mixin);
+            if (group != null) {
+                Suspensions.record(group, type.getName() + "#" + String.join(", ", changed) + " changed by " + mixin);
             }
         }
         return unmodified;

@@ -58,7 +58,8 @@ public final class BiomeUpscale {
             & WorldgenMixins.privateStorage(GenerationBiomeView.class, double[].class)
             & WorldgenMixins.unmodified(PaletteProvider.class, PackedIntegerArray.class,
             ArrayPalette.class, BiMapPalette.class, Int2ObjectBiMap.class, SingularPalette.class,
-            ChunkBiomeSupplier.class, RegistryEntry.Reference.class)
+            ChunkBiomeSupplier.class)
+            & WorldgenMixins.unmodifiedForIdentityReads(RegistryEntry.Reference.class)
             & WorldgenMixins.unmodified(BiomeAccess.class, "mixSeed1", "mixSeed2", "latticePointJitter");
     private static final boolean PLAIN_SEED = WorldgenMixins.unmodified(SeedMixer.class, "mixSeed");
     private static final VarHandle BYTES_AS_LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);

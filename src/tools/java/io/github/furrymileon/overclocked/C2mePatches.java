@@ -219,10 +219,10 @@ final class C2mePatches {
                     }
                     if (name.startsWith(C2ME + "threading/lighting/")) group = "lighting";
                 }
-                var id = new LdcInsnNode("c2me." + group);
-                method.instructions.insert(call, id);
-                method.instructions.insert(id, new MethodInsnNode(INVOKESTATIC,
-                        "io/github/furrymileon/overclocked/Suspensions", "checked", "(ZLjava/lang/String;)Z", false));
+                if (!call.name.equals("withForeignHooks")) {
+                    method.instructions.insertBefore(call, new LdcInsnNode("c2me." + group));
+                    call.desc = call.desc.replace(")Z", "Ljava/lang/String;)Z");
+                }
                 changed = true;
             }
             if (changed) {
