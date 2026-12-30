@@ -35,8 +35,10 @@ public interface ChunkClimate<T> {
             MultiNoiseUtil.SearchTree.TreeLeafNode.class, MultiNoiseUtil.SearchTree.TreeBranchNode.class,
             MultiNoiseUtil.ParameterRange.class);
     boolean POSITIONAL = PositionalClimate.active();
-    boolean PLAIN = PLAIN_TREE && WorldgenMixins.unmodifiedExcept(ChunkClimate::knownMixin,
-            MultiNoiseBiomeSource.class, "getBoundedBiomeSupplier", "method_1_10039", "getBiomeAtPoint", "getBiomeEntries")
+    boolean PLAIN = PLAIN_TREE && WorldgenMixins.withForeignHooks(ChunkClimate::knownMixin, "c2me.climate",
+            MultiNoiseBiomeSource.class, "getBoundedBiomeSupplier")
+            && WorldgenMixins.unmodifiedExcept(ChunkClimate::knownMixin,
+            MultiNoiseBiomeSource.class, "method_1_10039", "getBiomeAtPoint", "getBiomeEntries")
             && WorldgenMixins.unmodified(MultiNoiseUtil.class, "toLong")
             && WorldgenMixins.unmodifiedExcept(ChunkClimate::knownMixin, MultiNoiseUtil.Entries.class, "get", "getValue");
 

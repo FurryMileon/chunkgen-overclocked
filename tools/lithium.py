@@ -10,7 +10,10 @@ import tempfile
 from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
-rig = Path(os.environ.get('C2ME_RIG', Path.home() / '.local/state/c2me-rig'))
+rig_path = os.getenv('C2ME_RIG')
+if not rig_path:
+    sys.exit('Set C2ME_RIG to the C2ME test rig directory.')
+rig = Path(rig_path).resolve()
 src = rig / 'w/series2/tests/world-diff/rig'
 os.environ['LABROOT'] = 'repro'
 sys.path[:0] = [str(rig / 'light32/judge'), str(src)]
@@ -44,7 +47,7 @@ for side in ['base', 'mod', 'foreign']:
     driver = mod(classes, 'check_sections', 'worlddiff.hooks', hooks, ['worlddiff/**/*.class'])
     inputs = [*common, driver] if side == 'base' else [*common, driver, candidate]
     settings = dict(classpath=CP, mods=inputs, cpus=4, workers=3, heap=4096, seed=20261212, native=True)
-    with tempfile.TemporaryDirectory(dir='/tmp') as home, contextlib.chdir(home):
+    with tempfile.TemporaryDirectory() as home, contextlib.chdir(home):
         results = Path(home, 'reports', side)
         results.mkdir(parents=True)
         try:

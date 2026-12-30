@@ -3,11 +3,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: tools/steady.sh OUTPUT [LABEL ...]}
 shift
-lane=${LANE:-$HOME/.local/state/fabrolia/r341/run.sh}
-rig=${C2ME_RIG:-$HOME/.local/state/c2me-rig}
-stock=${OWNER_MODS:-$root/.deps/owner}
-pack=${PACKS:-packs}
-overclocked=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.2.jar}
+rig=${C2ME_RIG:?set C2ME_RIG to the C2ME test rig directory}
+stock=${OWNER_MODS:?set OWNER_MODS to the server mods directory}
+pack=${PACKS:?set PACKS to the directory containing worldgen and big}
+overclocked=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.3.jar}
 base="$root/.deps/c2me.jar,$root/.deps/scalablelux.jar,$overclocked"
 support=$(printf '%s' "$stock"/fabric-api-*.jar)
 fabrolia=${FABROLIA_JAR:-$(printf '%s' "$stock"/fabrolia-*.jar)}
@@ -44,7 +43,16 @@ for jar in "$pack"/worldgen/mods/*.jar; do
     builds[worldgen]+=",$jar"
 done
 mkdir -p "$out"
-export TMPDIR=/tmp MC=26.4.1 GEN_FINAL2_CASE=chunkgen GEN_WINDOW=2048 GEN_RELEASE=1 GEN_TIMING_ONLY=1
+export MC=26.4.1 GEN_FINAL2_CASE=chunkgen GEN_WINDOW=2048 GEN_RELEASE=1 GEN_TIMING_ONLY=1
+run() {
+    local profile=$1
+    shift
+    if [[ -n ${LANE:-} ]]; then
+        "$LANE" "$profile" "$@"
+    else
+        "$@"
+    fi
+}
 labels=(integrated standalone pack api vmp fabrolia lithium carpet servercore modernfix ferritecore worldedit chunky phantom ledger)
 if (($#)); then labels=("$@"); fi
 for ((r=1; r<=${ROUNDS:-2}; r++)); do
@@ -54,13 +62,13 @@ for ((r=1; r<=${ROUNDS:-2}; r++)); do
         count=200
         if [[ $label = worldgen ]]; then count=120; fi
         echo "Starting $item"
-        "$lane" whole python3 -B "$rig/repro/lab/race.py" --out "$out" --eula "$rig/eula.txt" \
+        run whole python3 -B "$rig/repro/lab/race.py" --out "$out" --eula "$rig/eula.txt" \
             --mc "$MC" --classpath "$(<"$rig/cp-26.4.1")" --workers 31 --cpus 32 --heap 10240 \
             --edge 25 --width 4 --warmup 40 --count "$count" --seed 20261212 --x 2560 --z -2240 \
             --build "$label=${builds[$label]}" "$label:$r" > "$out/$item.log" 2>&1 || {
                 tail -n 6 "$out/$item.log"; exit 1;
             }
-        "$lane" small env PYTHONPATH="$rig/repro/lab" python3 -B - "$out" "$item" <<'PY'
+        run small env PYTHONPATH="$rig/repro/lab" python3 -B - "$out" "$item" <<'PY'
 import csv, sys
 from pathlib import Path
 from final2 import metrics

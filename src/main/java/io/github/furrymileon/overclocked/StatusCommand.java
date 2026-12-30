@@ -12,7 +12,7 @@ public final class StatusCommand {
             var group = status.group();
             var line = Component.literal(group.mod() + " / " + group.id() + ": ");
             line.append(switch (status.state()) {
-                case ON -> Component.literal("on").withStyle(ChatFormatting.GREEN);
+                case ON -> Component.literal("on" + Suspensions.hooks(group.id())).withStyle(ChatFormatting.GREEN);
                 case OFF -> Component.literal("off").withStyle(ChatFormatting.GRAY);
                 case SUSPENDED -> Component.literal("suspended").withStyle(ChatFormatting.YELLOW);
             });

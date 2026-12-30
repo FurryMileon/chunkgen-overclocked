@@ -11,7 +11,10 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-RIG = Path(os.environ.get('C2ME_RIG', Path.home() / '.local/state/c2me-rig'))
+rig_path = os.getenv('C2ME_RIG')
+if not rig_path:
+    sys.exit('Set C2ME_RIG to the C2ME test rig directory.')
+RIG = Path(rig_path).resolve()
 sys.path.insert(0, str(RIG / 'repro/lab'))
 import race
 from endcheck import EndCheck
@@ -87,13 +90,12 @@ def main():
     parser.add_argument('--alter', action='store_true')
     parser.add_argument('--integrated', action='store_true')
     parser.add_argument('--baseline', action='store_true')
-    parser.add_argument('--mod-jar', type=Path, default=ROOT / 'build/libs/chunkgen-overclocked-1.0.2.jar')
+    parser.add_argument('--mod-jar', type=Path, default=ROOT / 'build/libs/chunkgen-overclocked-1.0.3.jar')
     args = parser.parse_args(['--mc', '26.4.1', '--classpath', (RIG / 'cp-26.4.1').read_text().strip(),
                               '--eula', str(RIG / 'eula.txt'), '--workers', '2', '--cpus', '3', '--heap', '3072',
                               '--width', '3', '--edge', '5', '--warmup', '1', '--count', '3', '--seed', '20261212',
                               *sys.argv[1:], 'world:1'])
-    os.environ['TMPDIR'] = '/tmp'
-    with tempfile.TemporaryDirectory(prefix='chunkgen-check-', dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory(prefix='chunkgen-check-') as tmp:
         c2me = ROOT / '.deps/c2me.jar'
         lux = ROOT / '.deps/scalablelux.jar'
         if args.alter:

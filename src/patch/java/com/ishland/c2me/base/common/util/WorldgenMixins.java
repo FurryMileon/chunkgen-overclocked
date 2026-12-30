@@ -53,7 +53,8 @@ public final class WorldgenMixins {
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
     private static final String NAMES = "c2me-worldgen-names.tsv";
 
-    private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies) {}
+    private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast) {}
+    private enum Scope { ALL, BODY, FAST }
 
     private static final ClassValue<Changes> CHANGES = new ClassValue<>() {
         @Override
@@ -126,6 +127,26 @@ public final class WorldgenMixins {
         return check(type, name -> allowed(name) || compatible.test(name), false, method, methods);
     }
 
+    public static boolean unmodifiedFastPath(Class<?> type) {
+        return check(type, WorldgenMixins::allowed, null, Scope.FAST);
+    }
+
+    public static boolean withForeignHooks(Predicate<String> compatible, String group, Class<?> type, String method) {
+        Predicate<String> trusted = name -> allowed(name) || compatible.test(name);
+        if (!check(type, trusted, Scope.FAST, method, new String[0])) return false;
+        Set<String> names = new HashSet<>();
+        if (!runtimeNames(type, method, names)) return false;
+        var changes = CHANGES.get(type);
+        for (var entry : changes.methods().entrySet()) {
+            String mixin = entry.getKey();
+            if (!trusted.test(mixin) && !Collections.disjoint(names, entry.getValue())
+                    && Collections.disjoint(names, changes.fast().getOrDefault(mixin, Set.of()))) {
+                io.github.furrymileon.overclocked.Suspensions.foreignHook(group, mixin);
+            }
+        }
+        return true;
+    }
+
     public static boolean onlyWrapped(Class<?> type, String method, String... methods) {
         return check(type, WorldgenMixins::allowed, true, method, methods);
     }
@@ -145,6 +166,10 @@ public final class WorldgenMixins {
     }
 
     private static boolean check(Class<?> type, Predicate<String> trusted, boolean bodies, String method, String[] methods) {
+        return check(type, trusted, bodies ? Scope.BODY : Scope.ALL, method, methods);
+    }
+
+    private static boolean check(Class<?> type, Predicate<String> trusted, Scope scope, String method, String[] methods) {
         final Set<String> names = new HashSet<>();
         if (!runtimeNames(type, method, names)) return false;
         for (String other : methods) {
@@ -157,7 +182,7 @@ public final class WorldgenMixins {
         while (!pending.isEmpty()) {
             final Class<?> next = pending.removeLast();
             if (next == null || next == Object.class || !seen.add(next)) continue;
-            unmodified &= check(next, trusted, names, bodies);
+            unmodified &= check(next, trusted, names, scope);
             names.removeIf(name -> name.startsWith("<"));
             pending.add(next.getSuperclass());
             Collections.addAll(pending, next.getInterfaces());
@@ -166,9 +191,18 @@ public final class WorldgenMixins {
     }
 
     private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, boolean bodies) {
+        return check(type, trusted, names, bodies ? Scope.BODY : Scope.ALL);
+    }
+
+    private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, Scope scope) {
         boolean unmodified = true;
         final Changes changes = CHANGES.get(type);
-        for (var entry : (bodies ? changes.bodies() : changes.methods()).entrySet()) {
+        var selected = switch (scope) {
+            case ALL -> changes.methods();
+            case BODY -> changes.bodies();
+            case FAST -> changes.fast();
+        };
+        for (var entry : selected.entrySet()) {
             final String mixin = entry.getKey();
             if (trusted.test(mixin) && (names == null || !entry.getValue().contains(EVERYTHING) || allowed(mixin))) continue;
             final Set<String> changed = new TreeSet<>(entry.getValue());
@@ -189,9 +223,11 @@ public final class WorldgenMixins {
             final MixinObserver.Observed observed = MixinObserver.get(type);
             final Map<String, Set<String>> changes = new HashMap<>();
             final Map<String, Set<String>> bodies = new HashMap<>();
+            final Map<String, Set<String>> fast = new HashMap<>();
             if (observed != null) {
                 observed.changed().forEach((mixin, names) -> changes.put(mixin, new TreeSet<>(names)));
                 observed.inside().forEach((mixin, names) -> bodies.put(mixin, new TreeSet<>(names)));
+                observed.fast().forEach((mixin, names) -> fast.put(mixin, new TreeSet<>(names)));
             }
             final Set<Class<?>> original = observed == null ? Set.of() : originalSupertypes(type, observed);
             for (Method method : type.getDeclaredMethods()) {
@@ -201,21 +237,24 @@ public final class WorldgenMixins {
                 if (observed == null) {
                     changes.put(name, Set.of(EVERYTHING));
                     bodies.put(name, Set.of(EVERYTHING));
+                    fast.put(name, Set.of(EVERYTHING));
                 } else if (!observed.replaced().contains(key(method)) && declares(original, method)) {
                     changes.computeIfAbsent(name, _ -> new TreeSet<>()).add(method.getName());
                     bodies.computeIfAbsent(name, _ -> new TreeSet<>()).add(method.getName());
+                    fast.computeIfAbsent(name, _ -> new TreeSet<>()).add(method.getName());
                 }
             }
-            if (observed != null) addedDefaults(type, observed, original, changes, bodies);
-            return new Changes(changes, bodies);
+            if (observed != null) addedDefaults(type, observed, original, changes, bodies, fast);
+            return new Changes(changes, bodies, fast);
         } catch (LinkageError | TypeNotPresentException unavailable) {
             final Map<String, Set<String>> everything = Map.of(type.getName(), Set.of(EVERYTHING));
-            return new Changes(everything, everything);
+            return new Changes(everything, everything, everything);
         }
     }
 
     private static void addedDefaults(Class<?> type, MixinObserver.Observed observed, Set<Class<?>> original,
-                                      Map<String, Set<String>> changes, Map<String, Set<String>> bodies) {
+                                      Map<String, Set<String>> changes, Map<String, Set<String>> bodies,
+                                      Map<String, Set<String>> fast) {
         final List<Class<?>> pending = new ArrayList<>();
         Collections.addAll(pending, type.getInterfaces());
         for (int i = 0; i < pending.size(); i++) {
@@ -225,6 +264,7 @@ public final class WorldgenMixins {
                 if (method.isDefault() && declares(original, method)) {
                     changes.computeIfAbsent(added.getName(), _ -> new TreeSet<>()).add(method.getName());
                     bodies.computeIfAbsent(added.getName(), _ -> new TreeSet<>()).add(method.getName());
+                    fast.computeIfAbsent(added.getName(), _ -> new TreeSet<>()).add(method.getName());
                 }
             }
             Collections.addAll(pending, added.getInterfaces());

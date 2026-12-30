@@ -27,6 +27,7 @@ import com.ishland.c2me.opts.worldgen.general.common.climate.ClimateColumns;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import io.github.furrymileon.overclocked.ForeignHooks;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.biome.source.BiomeSupplier;
@@ -40,6 +41,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(MultiNoiseBiomeSource.class)
 public class MixinMultiNoiseBiomeSource {
+    @ForeignHooks.Cut
     @Inject(method = "getBoundedBiomeSupplier", at = @At("HEAD"), cancellable = true, require = 0, expect = 0)
     private void c2me$climateColumns(MultiNoiseSampler sampler, int x, int y, int z, int width, int height, int length,
                                      CallbackInfoReturnable<BiomeSupplier> cir) {

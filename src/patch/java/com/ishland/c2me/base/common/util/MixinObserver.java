@@ -21,6 +21,7 @@
 
 package com.ishland.c2me.base.common.util;
 
+import io.github.furrymileon.overclocked.ForeignHooks;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -48,12 +49,12 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class MixinObserver implements IExtension {
-    record Observed(Map<String, Set<String>> changed, Map<String, Set<String>> inside, Set<String> replaced,
-                    Set<String> interfaces) {}
+    record Observed(Map<String, Set<String>> changed, Map<String, Set<String>> inside, Map<String, Set<String>> fast,
+                    Set<String> replaced, Set<String> interfaces) {}
 
     private record Original(Map<String, Boolean> synthetic, List<String> interfaces) {}
 
-    private record Reached(String method, boolean wrapped) {}
+    private record Reached(String method, boolean wrapped, boolean preserved) {}
 
     private static final Map<String, Observed> OBSERVED = new ConcurrentHashMap<>();
     private static boolean installed;
@@ -120,9 +121,18 @@ public final class MixinObserver implements IExtension {
         }
         if (merged.isEmpty() && node.interfaces.equals(original.interfaces())) return;
 
+        final Map<String, Set<String>> kept = ForeignHooks.weave(node, merged);
         final Map<String, List<MethodNode>> callers = callers(node, merged.keySet(), original.synthetic());
         final Map<String, Set<String>> changed = new HashMap<>();
         final Map<String, Set<String>> inside = new HashMap<>();
+        final Map<String, Set<String>> fast = new HashMap<>();
+        final Set<String> wrappedEntries = new HashSet<>();
+        for (String key : kept.keySet()) {
+            int wrapper = key.indexOf("$mixinextras$wrapped$");
+            if (wrapper < 0) continue;
+            String root = key.substring(0, wrapper) + key.substring(key.indexOf('('));
+            if (original.synthetic().containsKey(root) && !kept.containsKey(root)) wrappedEntries.add(root);
+        }
         final Set<String> replaced = new HashSet<>();
         for (MethodNode method : node.methods) {
             final String key = method.name + method.desc;
@@ -133,14 +143,16 @@ public final class MixinObserver implements IExtension {
                 replaced.add(key);
                 changed.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(method.name);
                 inside.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(method.name);
+                fast.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(method.name);
                 if (synthetic == null || !synthetic) continue;
             }
-            addCallers(new Reached(key, isWrapper(method.name)), mixin, callers, original.synthetic(), changed, inside);
+            addCallers(new Reached(key, isWrapper(method.name), false), mixin, callers, original.synthetic(),
+                    changed, inside, fast, kept, wrappedEntries);
         }
 
         final Set<String> interfaces = new HashSet<>(original.interfaces().size() * 2);
         for (String type : original.interfaces()) interfaces.add(type.replace('/', '.'));
-        OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, replaced, interfaces));
+        OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, fast, replaced, interfaces));
     }
 
     private static Map<String, List<MethodNode>> callers(ClassNode node, Set<String> merged,
@@ -174,7 +186,8 @@ public final class MixinObserver implements IExtension {
 
     private static void addCallers(Reached start, String mixin, Map<String, List<MethodNode>> callers,
                                    Map<String, Boolean> original, Map<String, Set<String>> changed,
-                                   Map<String, Set<String>> inside) {
+                                   Map<String, Set<String>> inside, Map<String, Set<String>> fast,
+                                   Map<String, Set<String>> kept, Set<String> wrappedEntries) {
         final List<Reached> pending = new ArrayList<>();
         final Set<Reached> seen = new HashSet<>();
         pending.add(start);
@@ -183,12 +196,18 @@ public final class MixinObserver implements IExtension {
             final Reached callee = pending.removeLast();
             for (MethodNode caller : callers.getOrDefault(callee.method(), List.of())) {
                 final String key = caller.name + caller.desc;
-                final Reached reached = new Reached(key, callee.wrapped() || isWrapper(caller.name));
+                final Reached reached = new Reached(key, callee.wrapped() || isWrapper(caller.name),
+                        callee.preserved() || kept.getOrDefault(key, Set.of()).contains(callee.method()));
                 if (!seen.add(reached)) continue;
                 final Boolean synthetic = original.get(key);
                 if (synthetic != null) {
                     changed.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(caller.name);
-                    if (!reached.wrapped()) inside.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(caller.name);
+                    if (!reached.wrapped()) {
+                        inside.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(caller.name);
+                    }
+                    if (!reached.preserved() && (!reached.wrapped() || !wrappedEntries.contains(key))) {
+                        fast.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(caller.name);
+                    }
                 }
                 if (synthetic == null || synthetic) pending.add(reached);
             }

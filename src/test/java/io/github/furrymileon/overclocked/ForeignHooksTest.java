@@ -1,0 +1,244 @@
+package io.github.furrymileon.overclocked;
+
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.lang.invoke.MethodHandles;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.objectweb.asm.Opcodes.*;
+
+public class ForeignHooksTest {
+    private static final String OWNER = "io/github/furrymileon/overclocked/TestForeignHooks";
+    private static final String TEST = Type.getInternalName(ForeignHooksTest.class);
+    private static final String CIR = Type.getInternalName(CallbackInfoReturnable.class);
+    private static final String CALLBACK = "L" + CIR + ";";
+    private static final ThreadLocal<List<String>> TRACE = ThreadLocal.withInitial(ArrayList::new);
+
+    public static void note(String name, int value) {
+        TRACE.get().add(name + value);
+    }
+
+    @Test void headCancellationAndPrefixOperationAreKept() throws Exception {
+        var fixture = new Fixture("run");
+        var head = fixture.foreign("handler$head", "(I" + CALLBACK + ")V");
+        fixture.note(head, "head", 0);
+        var ordinary = new LabelNode();
+        head.visitVarInsn(ILOAD, 0);
+        head.visitJumpInsn(IFGE, ordinary.getLabel());
+        fixture.setResult(head, 1, 4);
+        head.visitLabel(ordinary.getLabel());
+        head.visitInsn(RETURN);
+        fixture.callback(fixture.target, 2, true);
+        fixture.target.visitVarInsn(ILOAD, 1);
+        fixture.target.visitVarInsn(ALOAD, 2);
+        fixture.call(fixture.target, head);
+        fixture.finishCallback(fixture.target, 2);
+
+        var wrap = fixture.foreign("wrapOperation$prefix", "(I)V");
+        fixture.note(wrap, "prefix", 0);
+        wrap.visitInsn(RETURN);
+        fixture.target.visitVarInsn(ILOAD, 1);
+        fixture.call(fixture.target, wrap);
+        fixture.cut();
+        fixture.target.visitInsn(ICONST_1);
+        fixture.target.visitInsn(IRETURN);
+        var proof = fixture.weave();
+        assertEquals(java.util.Set.of(head.name + head.desc, wrap.name + wrap.desc), proof.get("run(ZI)I"));
+        var run = fixture.load();
+        fixture.invoke(run, true, 7, 8, "head7", "prefix7");
+        fixture.invoke(run, false, 7, 1, "head7", "prefix7");
+        fixture.invoke(run, true, -3, 4, "head-3");
+    }
+
+    @Test void orderedReturnAndTailReadTheFastResultAndOriginalArguments() throws Exception {
+        var fixture = new Fixture("run");
+        fixture.cut();
+        fixture.target.visitInsn(ICONST_1);
+        var modify = fixture.foreign("modifyReturnValue$add", "(IZI)I");
+        fixture.note(modify, "modify-argument", 2);
+        modify.visitVarInsn(ILOAD, 0);
+        modify.visitIntInsn(BIPUSH, 10);
+        modify.visitInsn(IADD);
+        modify.visitInsn(IRETURN);
+        fixture.target.visitVarInsn(ILOAD, 0);
+        fixture.target.visitVarInsn(ILOAD, 1);
+        fixture.call(fixture.target, modify);
+
+        var returned = fixture.foreign("handler$return", "(" + CALLBACK + ")V");
+        returned.visitLdcInsn("return");
+        returned.visitVarInsn(ALOAD, 0);
+        returned.visitMethodInsn(INVOKEVIRTUAL, CIR, "getReturnValueI", "()I", false);
+        fixture.writeNote(returned);
+        returned.visitInsn(RETURN);
+        fixture.returnCallback(returned);
+        var tail = fixture.foreign("handler$tail", "(" + CALLBACK + ")V");
+        tail.visitLdcInsn("tail");
+        tail.visitInsn(ICONST_0);
+        fixture.writeNote(tail);
+        tail.visitInsn(RETURN);
+        fixture.returnCallback(tail);
+        fixture.target.visitInsn(IRETURN);
+        assertEquals(3, fixture.weave().get("run(ZI)I").size());
+        var run = fixture.load();
+        fixture.invoke(run, true, 7, 18, "modify-argument7", "return18", "tail0");
+        fixture.invoke(run, false, 7, 11, "modify-argument7", "return11", "tail0");
+    }
+
+    @Test void outerWrapperContinuesToWrapBothResults() throws Exception {
+        var fixture = new Fixture("run$mixinextras$wrapped$0");
+        var wrapper = fixture.foreign("wrapMethod$outer", "(ZI)I");
+        fixture.note(wrapper, "outer", 1);
+        wrapper.visitVarInsn(ILOAD, 0);
+        wrapper.visitVarInsn(ILOAD, 1);
+        fixture.call(wrapper, fixture.target);
+        wrapper.visitInsn(ICONST_3);
+        wrapper.visitInsn(IADD);
+        wrapper.visitInsn(IRETURN);
+        var entry = fixture.add("run", "(ZI)I");
+        entry.visitVarInsn(ILOAD, 0);
+        entry.visitVarInsn(ILOAD, 1);
+        fixture.call(entry, wrapper);
+        entry.visitInsn(IRETURN);
+        fixture.cut();
+        fixture.target.visitInsn(ICONST_1);
+        fixture.target.visitInsn(IRETURN);
+        assertTrue(fixture.weave().containsKey("run$mixinextras$wrapped$0(ZI)I"));
+        var run = fixture.load();
+        fixture.invoke(run, true, 7, 11, "outer7");
+        fixture.invoke(run, false, 7, 4, "outer7");
+    }
+
+    @Test void anOperationInTheReplacedBodyStillRequiresFallback() throws Exception {
+        var fixture = new Fixture("run");
+        fixture.cut();
+        var wrap = fixture.foreign("wrapOperation$body", "(I)I");
+        fixture.note(wrap, "body", 0);
+        wrap.visitVarInsn(ILOAD, 0);
+        wrap.visitInsn(IRETURN);
+        fixture.target.visitVarInsn(ILOAD, 1);
+        fixture.call(fixture.target, wrap);
+        fixture.target.visitInsn(IRETURN);
+        var compatible = fixture.weave().get("run(ZI)I").contains(wrap.name + wrap.desc);
+        assertFalse(compatible);
+        fixture.invoke(fixture.load(), compatible, 7, 7, "body7");
+    }
+
+    private static final class Fixture {
+        final ClassNode owner = new ClassNode();
+        final Map<String, String> merged = new HashMap<>();
+        final MethodNode target;
+
+        Fixture(String name) {
+            owner.visit(V25, ACC_PUBLIC, OWNER, null, "java/lang/Object", null);
+            target = add(name, "(ZI)I");
+        }
+
+        MethodNode add(String name, String desc) {
+            return (MethodNode) owner.visitMethod(ACC_STATIC | ACC_PUBLIC, name, desc, null, null);
+        }
+
+        MethodNode foreign(String name, String desc) {
+            merged.put(name + desc, "example.ForeignMixin");
+            return add(name, desc);
+        }
+
+        void cut() {
+            var handler = add("handler$fast", "(Z" + CALLBACK + ")V");
+            handler.visitAnnotation(Type.getDescriptor(ForeignHooks.Cut.class), false).visitEnd();
+            var slow = new LabelNode();
+            handler.visitVarInsn(ILOAD, 0);
+            handler.visitJumpInsn(IFEQ, slow.getLabel());
+            setResult(handler, 1, 8);
+            handler.visitLabel(slow.getLabel());
+            handler.visitInsn(RETURN);
+            callback(target, 2, true);
+            target.visitVarInsn(ILOAD, 0);
+            target.visitVarInsn(ALOAD, 2);
+            call(target, handler);
+            finishCallback(target, 2);
+        }
+
+        void callback(MethodNode m, int slot, boolean cancellable) {
+            m.visitTypeInsn(NEW, CIR);
+            m.visitInsn(DUP);
+            m.visitLdcInsn("run");
+            m.visitInsn(cancellable ? ICONST_1 : ICONST_0);
+            m.visitMethodInsn(INVOKESPECIAL, CIR, "<init>", "(Ljava/lang/String;Z)V", false);
+            m.visitVarInsn(ASTORE, slot);
+        }
+
+        void finishCallback(MethodNode m, int slot) {
+            var slow = new LabelNode();
+            m.visitVarInsn(ALOAD, slot);
+            m.visitMethodInsn(INVOKEVIRTUAL, CIR, "isCancelled", "()Z", false);
+            m.visitJumpInsn(IFEQ, slow.getLabel());
+            m.visitVarInsn(ALOAD, slot);
+            m.visitMethodInsn(INVOKEVIRTUAL, CIR, "getReturnValueI", "()I", false);
+            m.visitInsn(IRETURN);
+            m.visitLabel(slow.getLabel());
+        }
+
+        void setResult(MethodNode m, int slot, int value) {
+            m.visitVarInsn(ALOAD, slot);
+            m.visitIntInsn(BIPUSH, value);
+            m.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+            m.visitMethodInsn(INVOKEVIRTUAL, CIR, "setReturnValue", "(Ljava/lang/Object;)V", false);
+        }
+
+        void returnCallback(MethodNode handler) {
+            target.visitInsn(DUP);
+            target.visitVarInsn(ISTORE, 3);
+            target.visitTypeInsn(NEW, CIR);
+            target.visitInsn(DUP);
+            target.visitLdcInsn("run");
+            target.visitInsn(ICONST_0);
+            target.visitVarInsn(ILOAD, 3);
+            target.visitMethodInsn(INVOKESPECIAL, CIR, "<init>", "(Ljava/lang/String;ZI)V", false);
+            call(target, handler);
+        }
+
+        void call(MethodNode from, MethodNode to) {
+            from.visitMethodInsn(INVOKESTATIC, OWNER, to.name, to.desc, false);
+        }
+
+        void note(MethodNode from, String name, int slot) {
+            from.visitLdcInsn(name);
+            from.visitVarInsn(ILOAD, slot);
+            writeNote(from);
+        }
+
+        void writeNote(MethodNode from) {
+            from.visitMethodInsn(INVOKESTATIC, TEST, "note", "(Ljava/lang/String;I)V", false);
+        }
+
+        Map<String, java.util.Set<String>> weave() {
+            return ForeignHooks.weave(owner, merged);
+        }
+
+        java.lang.reflect.Method load() throws Exception {
+            var writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+            owner.accept(writer);
+            return MethodHandles.lookup().defineHiddenClass(writer.toByteArray(), true).lookupClass()
+                    .getMethod("run", boolean.class, int.class);
+        }
+
+        void invoke(java.lang.reflect.Method method, boolean fast, int arg, int out, String... trace) throws Exception {
+            try {
+                assertEquals(out, method.invoke(null, fast, arg));
+                assertEquals(List.of(trace), TRACE.get());
+            } finally {
+                TRACE.remove();
+            }
+        }
+    }
+}

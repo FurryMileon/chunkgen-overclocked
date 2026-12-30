@@ -183,7 +183,8 @@ public abstract class WorldgenNamesTask extends DefaultTask {
                         && ((invoke.name().equalsString("unmodified") || invoke.name().equalsString("onlyWrapped"))
                                 && invoke.type().equalsString("(" + PARAMETERS)
                             || invoke.name().equalsString("unmodifiedExcept")
-                                && invoke.type().equalsString("(Ljava/util/function/Predicate;" + PARAMETERS))) {
+                                && invoke.type().equalsString("(Ljava/util/function/Predicate;" + PARAMETERS)
+                            || invoke.name().equalsString("withForeignHooks"))) {
                     collect(model.thisClass().asInternalName(), instructions, i, requested);
                 }
             }

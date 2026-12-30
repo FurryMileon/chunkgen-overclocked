@@ -10,6 +10,7 @@ public final class Suspensions {
     private static final String ID = "chunkgen_overclocked";
     private static final ThreadLocal<String> REASON = new ThreadLocal<>();
     private static final Map<String, Registry.Status> failures = new LinkedHashMap<>();
+    private static final Map<String, java.util.Set<String>> hooks = new LinkedHashMap<>();
     private static volatile int pending;
 
     public static void cause(String detail) {
@@ -66,6 +67,19 @@ public final class Suspensions {
         } catch (ClassNotFoundException | LinkageError e) {
             record(group, "cannot preflight " + name + ": " + e);
         }
+    }
+
+    public static synchronized void foreignHook(String group, String mixin) {
+        String path = mixin.replace('.', '/') + ".class";
+        String name = FabricLoader.getInstance().getAllMods().stream()
+                .filter(mod -> mod.findPath(path).isPresent()).findFirst()
+                .map(mod -> mod.getMetadata().getName()).orElse(mixin);
+        hooks.computeIfAbsent(group, _ -> new java.util.TreeSet<>()).add(name);
+    }
+
+    static synchronized String hooks(String group) {
+        var mods = hooks.get(group);
+        return mods == null ? "" : ", with " + String.join(", ", mods);
     }
 
     static synchronized Registry.Status status(Registry.Status initial) {

@@ -205,7 +205,8 @@ final class C2mePatches {
             boolean changed = false;
             for (var insn : method.instructions) {
                 if (!(insn instanceof MethodInsnNode call) || !call.owner.endsWith("/OverclockedWorldgenMixins")
-                        || !(call.name.startsWith("unmodified") || call.name.equals("onlyWrapped"))) continue;
+                        || !(call.name.startsWith("unmodified") || call.name.equals("onlyWrapped")
+                        || call.name.equals("withForeignHooks"))) continue;
                 String origin = name.replace("/common/", "/mixin/");
                 String group = name.contains("/opts/worldgen/") ? groupOf(origin) : groupOf(name);
                 if (origin.contains("/region/") && (origin.contains("Palette") || origin.contains("Tick") || origin.contains("Nbt"))) {

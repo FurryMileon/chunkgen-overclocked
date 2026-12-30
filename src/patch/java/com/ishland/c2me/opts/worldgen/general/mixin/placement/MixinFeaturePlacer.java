@@ -25,6 +25,7 @@ import com.ishland.c2me.base.common.util.WorldgenMixins;
 import com.ishland.c2me.opts.worldgen.general.common.placement.SectionBiomeAgreement;
 import com.ishland.c2me.opts.worldgen.general.common.placement.SimplePlacement;
 import com.ishland.c2me.opts.worldgen.general.common.placement.PlacementPlan;
+import io.github.furrymileon.overclocked.ForeignHooks;
 import io.github.furrymileon.overclocked.Overclocked;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.SharedConstants;
@@ -51,7 +52,8 @@ import java.util.function.Consumer;
 
 @Mixin(value = FeaturePlacer.class, priority = 1000)
 public abstract class MixinFeaturePlacer {
-    @Unique private static final boolean c2me$plainPlacer = WorldgenMixins.unmodified(FeaturePlacer.class, "place");
+    @Unique private static final boolean c2me$plainPlacer = WorldgenMixins.withForeignHooks(
+            name -> false, "c2me.placement", FeaturePlacer.class, "place");
     @Unique private static final boolean c2me$compile = Overclocked.enabled("c2me.featureloops");
     @Unique private static final boolean c2me$plainBiomeFilter = WorldgenMixins.unmodified(
             BiomePlacementModifier.class, AbstractConditionalPlacementModifier.class, PlacementModifier.class)
@@ -64,6 +66,7 @@ public abstract class MixinFeaturePlacer {
     @Unique private Consumer<BlockPos> c2me$output;
     @Unique private SectionBiomeAgreement c2me$biomeAgreement;
 
+    @ForeignHooks.Cut
     @Inject(method = "place(Lnet/minecraft/world/gen/feature/PlacedFeature;Lnet/minecraft/util/math/random/Random;Lnet/minecraft/util/math/BlockPos;Z)Z",
             at = @At(value = "FIELD", target = "Lnet/minecraft/world/gen/feature/FeaturePlacer;posStack:Ljava/util/List;", ordinal = 0),
             require = 0, expect = 0, allow = 1, cancellable = true)

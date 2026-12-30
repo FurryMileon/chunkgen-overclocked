@@ -34,9 +34,8 @@ def prepare(args, label, directory):
     jars = [args.jar, ROOT / '.deps/c2me.jar']
     if label != 'c2me':
         jars.append(ROOT / '.deps/scalablelux.jar')
-    packs = {'worldgen': args.packs / 'worldgen/mods', 'big': args.packs / 'big/mods', 'owner': args.owner_mods}
-    if label in packs:
-        pack = packs[label]
+    if label in ('worldgen', 'big', 'owner'):
+        pack = args.owner_mods if label == 'owner' else args.packs / label / 'mods'
         if not pack.is_dir():
             raise FileNotFoundError(pack)
         jars.extend(path for path in pack.glob('*.jar') if not path.name.lower().startswith(LOCAL_MODS))
@@ -121,20 +120,26 @@ def main():
     parser = argparse.ArgumentParser(description='Check 289 FULL chunks on fresh installs and after restarting.')
     parser.add_argument('output', type=Path)
     parser.add_argument('--server', type=Path, required=True, help='Fabric 26.4.1 server install with an accepted EULA')
-    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.0.2.jar')))
-    parser.add_argument('--packs', type=Path, default=Path(os.getenv('PACKS', ROOT.parent / 'packs')))
-    parser.add_argument('--owner-mods', type=Path, default=Path(os.getenv('OWNER_MODS', Path.home() /
-                        '.local/share/atlauncher/servers/Minecraft2641withFabric/mods')))
+    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.0.3.jar')))
+    parser.add_argument('--packs', type=Path, default=os.getenv('PACKS') or None,
+                        help='Root containing worldgen/mods and big/mods (or set PACKS)')
+    parser.add_argument('--owner-mods', type=Path, default=os.getenv('OWNER_MODS') or None,
+                        help='Mods directory for the owner case (or set OWNER_MODS)')
     parser.add_argument('--case', choices=CASES, action='append')
     parser.add_argument('--heap', type=int, default=4096, help='Maximum JVM heap in MiB')
     parser.add_argument('--cpus', help='Linux CPU list for taskset')
     parser.add_argument('--timeout', type=int, default=150, help='Seconds per server start')
     args = parser.parse_args()
+    cases = args.case or CASES
+    if any(case in cases for case in ('worldgen', 'big')) and args.packs is None:
+        parser.error('worldgen and big require --packs or PACKS')
+    if 'owner' in cases and args.owner_mods is None:
+        parser.error('owner requires --owner-mods or OWNER_MODS')
     if 'eula=true' not in (args.server / 'eula.txt').read_text().splitlines():
         parser.error('--server must contain an accepted eula.txt')
     args.output.mkdir(parents=True, exist_ok=True)
     failed = False
-    for label in args.case or CASES:
+    for label in cases:
         directory = args.output / label
         try:
             prepare(args, label, directory)

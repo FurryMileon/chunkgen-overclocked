@@ -33,7 +33,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(value = ChunkGenerator.class, priority = 1000)
 public abstract class MixinDecoration {
     @Unique private static final boolean c2me$ownsPlacer = WorldgenMixins.unmodified(ChunkGenerator.class, "generateFeatures")
-            & WorldgenMixins.unmodified(FeaturePlacer.class);
+            & WorldgenMixins.unmodifiedFastPath(FeaturePlacer.class);
 
     @ModifyExpressionValue(method = "generateFeatures", at = @At(value = "NEW", target = "net/minecraft/world/gen/feature/FeaturePlacer"),
             require = 0, expect = 0, allow = 1)
