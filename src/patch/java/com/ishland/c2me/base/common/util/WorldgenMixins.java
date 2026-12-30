@@ -53,7 +53,7 @@ public final class WorldgenMixins {
     private static final String NAMES = "c2me-worldgen-names.tsv";
 
     private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast) {}
-    private enum Scope { ALL, BODY, FAST }
+    private enum Scope { ALL, BODY, FAST, CACHE }
 
     private static final ClassValue<Changes> CHANGES = new ClassValue<>() {
         @Override
@@ -136,6 +136,15 @@ public final class WorldgenMixins {
 
     public static boolean unmodified(Class<?> type, String method, String[] methods, String group) {
         return check(type, WorldgenMixins::allowed, Scope.ALL, method, methods, group);
+    }
+
+    // The original query still runs on every call when its result cannot be reused.
+    public static boolean unmodifiedForCaching(Class<?> type, String method, String... methods) {
+        return unmodifiedForCaching(type, method, methods, null);
+    }
+
+    public static boolean unmodifiedForCaching(Class<?> type, String method, String[] methods, String group) {
+        return check(type, WorldgenMixins::allowed, Scope.CACHE, method, methods, group);
     }
 
     public static boolean unmodifiedExcept(Predicate<String> compatible, Class<?> type, String method, String... methods) {
@@ -267,7 +276,7 @@ public final class WorldgenMixins {
         boolean unmodified = true;
         final Changes changes = CHANGES.get(type);
         var selected = switch (scope) {
-            case ALL -> changes.methods();
+            case ALL, CACHE -> changes.methods();
             case BODY -> changes.bodies();
             case FAST -> changes.fast();
         };
@@ -283,7 +292,8 @@ public final class WorldgenMixins {
             if (changed.isEmpty()) continue;
             unmodified = false;
             if (group != null) {
-                Suspensions.record(group, type.getName() + "#" + String.join(", ", changed) + " changed by " + mixin);
+                if (scope == Scope.CACHE) Suspensions.foreignHook(group, mixin);
+                else Suspensions.record(group, type.getName() + "#" + String.join(", ", changed) + " changed by " + mixin);
             }
         }
         return unmodified;
@@ -630,6 +640,7 @@ public final class WorldgenMixins {
                  "com.ishland.c2me.opts.worldgen.vanilla.mixin.ore.MixinOreFeature",
                  "com.ishland.c2me.opts.worldgen.vanilla.mixin.ore.OreTagAccess",
                  "com.ishland.c2me.opts.worldgen.general.mixin.placement.MixinDecoration",
+                 "io.github.furrymileon.overclocked.mixin.ColumnScope",
                  "com.ishland.c2me.opts.worldgen.general.mixin.placement.MixinDecorationState",
                  "com.ishland.c2me.opts.worldgen.general.mixin.placement.MixinFeaturePlacer",
                  "com.ishland.c2me.opts.worldgen.general.mixin.placement.MixinPlacedFeature",

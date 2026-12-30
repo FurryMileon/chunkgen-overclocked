@@ -60,6 +60,13 @@ public interface ColumnAir {
             && WorldgenMixins.unmodified(NoiseChunkGenerator.class, "<init>", "createFluidLevelSampler")
             && compatible(AquiferSampler.FluidLevel.class);
 
+    boolean PLAIN_PICKER = SUPPORTED && WorldgenMixins.unmodified(NoiseChunkGenerator.class, "method_45509");
+
+    static boolean regular(AquiferSampler.FluidLevelSampler picker) {
+        return PLAIN_PICKER && !SharedConstants.DEBUG_DISABLE_FLUID_GENERATION && !SharedConstants.DEBUG_DISABLE_AQUIFERS
+                && picker.getClass().isHidden() && picker.getClass().getNestHost() == NoiseChunkGenerator.class;
+    }
+
     boolean DIRECT_PAGES = SUPPORTED && privateCaches()
             && WorldgenMixins.unmodified(NoiseConfig.class, "getOrCompile", "contextToSampleProvider")
             && WorldgenMixins.unmodified(ChunkPos.class, "toLong")

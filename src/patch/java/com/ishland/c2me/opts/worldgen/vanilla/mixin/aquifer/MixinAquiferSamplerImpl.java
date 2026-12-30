@@ -181,6 +181,9 @@ public abstract class MixinAquiferSamplerImpl implements ColumnReuse.Aquifer {
         if (this.cellCountX == 3 && this.cellCountZ == 3 && ColumnReuse.GROUP_LEVELS
                 && (Object) this instanceof ColumnAir air && air.c2me$canGroupLevels()) {
             this.c2me$boxLimits = new int[this.waterLevels.length];
+        } else if (ColumnReuse.GROUP_LEVELS && !this.c2me$wrapped && ColumnAir.regular(this.fluidLevelSampler)) {
+            var upper = this.fluidLevelSampler.getFluidLevel(0, 0, 0);
+            if (upper.state() == Blocks.WATER.getDefaultState()) this.c2me$upper = upper;
         }
     }
 
@@ -219,13 +222,17 @@ public abstract class MixinAquiferSamplerImpl implements ColumnReuse.Aquifer {
         return this.c2me$sampleWithLevel(blockX, blockY, blockZ, density, fluidLevel);
     }
 
+    @Unique private AquiferSampler.FluidLevel c2me$upper;
+    @Unique private AquiferSampler.FluidLevel c2me$uniform;
+    @Unique private int c2me$cellPlusOne;
     @Unique private int[] c2me$boxLimits;
     @Unique private long[] c2me$openings;
 
     @Override
     public void c2me$fillColumn(int x, int z, int bottom, int top, float[] densities, int offset,
                                 BlockState[] states, BitSet fluidUpdates) {
-        if (this.c2me$boxLimits != null && top >= 63 && (Object) this instanceof INativeAquiferColumn kernel) {
+        if ((this.c2me$boxLimits != null || this.c2me$upper != null)
+                && top >= 63 && (Object) this instanceof INativeAquiferColumn kernel) {
             if (this.c2me$openings == null) this.c2me$openings = new long[(states.length + 63) >>> 6];
             if (kernel.c2me$openings(densities, offset, top + 1, this.c2me$openings)) {
                 Arrays.fill(states, 0, top + 1, VerticalBlockSample.GROUND);
@@ -255,7 +262,8 @@ public abstract class MixinAquiferSamplerImpl implements ColumnReuse.Aquifer {
                                   BlockState[] states, BitSet fluidUpdates) {
         int y = bottom + i;
         BlockState state = this.c2me$usesBox(y) ? this.c2me$sampleBox(x, y, z, density, i == top)
-                : this.c2me$sampleWithLevel(x, y, z, density, this.fluidLevelSampler.getFluidLevel(x, y, z));
+                : this.c2me$sampleWithLevel(x, y, z, density, y >= -54 && this.c2me$upper != null
+                        ? this.c2me$upper : this.fluidLevelSampler.getFluidLevel(x, y, z));
         states[i] = state;
         if (state != VerticalBlockSample.AIR && state != VerticalBlockSample.GROUND && this.needsFluidTick) {
             fluidUpdates.set(i);
@@ -329,6 +337,21 @@ public abstract class MixinAquiferSamplerImpl implements ColumnReuse.Aquifer {
     }
 
     @Unique
+    private AquiferSampler.FluidLevel c2me$uniformCell(int base) {
+        // Never force an unsampled centre: a data-pack sampler can depend on the order of queries.
+        var first = this.waterLevels[base];
+        if (first == null) return null;
+        int width = this.cellCountX, stride = width * this.cellCountZ;
+        for (int dy = 0; dy < 3; dy++) {
+            for (int dz = 0; dz < 2; dz++) {
+                int row = base + dy * stride + dz * width;
+                if (!first.equals(this.waterLevels[row]) || !first.equals(this.waterLevels[row + 1])) return null;
+            }
+        }
+        return first;
+    }
+
+    @Unique
     private BlockState c2me$sampleWithLevel(int blockX, int blockY, int blockZ, double density,
                                             AquiferSampler.FluidLevel fluidLevel) {
         if (blockY > this.maxY) {
@@ -338,6 +361,17 @@ public abstract class MixinAquiferSamplerImpl implements ColumnReuse.Aquifer {
         if (fluidLevel.getBlockState(blockY).is(Blocks.LAVA)) {
             this.needsFluidTick = false;
             return Blocks.LAVA.getDefaultState();
+        }
+        if (this.c2me$upper != null && blockY > -54) {
+            int base = this.index((blockX - 5) >> 4, Math.floorDiv(blockY + 1, 12) - 1, (blockZ - 5) >> 4);
+            if (base + 1 != this.c2me$cellPlusOne) {
+                this.c2me$uniform = this.c2me$uniformCell(base);
+                this.c2me$cellPlusOne = base + 1;
+            }
+            if (this.c2me$uniform != null) {
+                this.needsFluidTick = false;
+                return this.c2me$uniform.getBlockState(blockY);
+            }
         }
         aquiferExtracted$refreshDistPosIdx(blockX, blockY, blockZ);
         return aquiferExtracted$applyPost(density, blockX, blockY, blockZ);

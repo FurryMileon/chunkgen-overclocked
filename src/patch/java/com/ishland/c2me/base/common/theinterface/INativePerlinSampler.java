@@ -25,13 +25,13 @@ import java.lang.foreign.MemorySegment;
 
 public interface INativePerlinSampler {
 
-    Stack c2me$allocateStack(int layers);
+    Stack c2me$allocateStack(int layers, int height);
 
     interface Stack {
         void prepare(int index, byte[] permutation, double ox, double oy, double oz, double xz, double y,
                      float amplitude, double smear);
 
-        boolean sample(MemorySegment output, int nx, int nz, int x, int z);
+        boolean sample(MemorySegment output, int nx, int nz, int x, int y, int z);
     }
 
     void c2me$addNativePerlinArea(double originX, double originY, double originZ, MemorySegment output,

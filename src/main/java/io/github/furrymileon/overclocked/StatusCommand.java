@@ -17,6 +17,8 @@ public final class StatusCommand {
                 case SUSPENDED -> Component.literal("suspended").withStyle(ChatFormatting.YELLOW);
             });
             if (status.reason() != null) line.append(Component.literal(" — " + status.reason()).withStyle(ChatFormatting.GRAY));
+            if (group.id().equals("c2me.mod-calls") && status.state() == Registry.State.ON)
+                line.append(Component.literal(" (" + ModCalls.summary() + ")"));
             message.append("\n").append(line);
         }
         source.sendSystemMessage(message);

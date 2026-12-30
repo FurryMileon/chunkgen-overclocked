@@ -26,6 +26,8 @@ import com.ishland.c2me.base.mixin.access.IXoroshiro128PlusPlusRandomDeriver;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.entry.RegistryEntryList;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.noise.SamplingRegion;
+import net.minecraft.world.gen.sampler.SampleBuffer;
 import net.minecraft.util.math.random.RandomSplitter;
 import net.minecraft.util.math.random.Xoroshiro128PlusPlusRandom;
 import net.minecraft.world.biome.Biome;
@@ -169,6 +171,11 @@ public final class ScalarSurfaceTests {
             int changes = (mask ^ (mask >>> 1)) & ((1 << (y - floor)) - 1);
             return changes == 0 ? Integer.MIN_VALUE : floor + 32 - Integer.numberOfLeadingZeros(changes);
         }
+    }
+
+    public interface TileSource {
+        MaterialRuleContext c2me$tileContext();
+        SampleBuffer c2me$tile(SamplingRegion region);
     }
 
     public record NoiseRange(DoubleSupplier noise, double min, double max) implements BooleanSupplier {

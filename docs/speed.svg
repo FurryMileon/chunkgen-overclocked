@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="300" viewBox="0 0 760 300" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
 <text x="0" y="20" font-size="16" font-weight="600" fill="#7d8590">Chunks saved per second (more is better)</text>
 <text x="0" y="56" font-size="14" font-weight="600" fill="#7d8590">Plain world</text>
-<text x="196" y="81" font-size="13" text-anchor="end" fill="#7d8590">C2ME + ScalableLux</text><rect x="206" y="66" width="74" height="21" rx="4" fill="#8b949e"/><text x="288" y="81" font-size="13" font-weight="600" fill="#7d8590">1,412</text>
-<text x="196" y="108" font-size="13" text-anchor="end" fill="#7d8590">+ Chunkgen Overclocked</text><rect x="206" y="93" width="400" height="21" rx="4" fill="#2f81f7"/><text x="614" y="108" font-size="13" font-weight="600" fill="#2f81f7">7,626</text>
+<text x="196" y="81" font-size="13" text-anchor="end" fill="#7d8590">Stock</text><rect x="206" y="66" width="77" height="21" rx="4" fill="#8b949e"/><text x="291" y="81" font-size="13" font-weight="600" fill="#7d8590">1,412</text>
+<text x="196" y="108" font-size="13" text-anchor="end" fill="#7d8590">1.1</text><rect x="206" y="93" width="400" height="21" rx="4" fill="#2f81f7"/><text x="614" y="108" font-size="13" font-weight="600" fill="#2f81f7">7,318</text>
 <text x="0" y="144" font-size="14" font-weight="600" fill="#7d8590">54 world generation mods</text>
-<text x="196" y="169" font-size="13" text-anchor="end" fill="#7d8590">C2ME + ScalableLux</text><rect x="206" y="154" width="33" height="21" rx="4" fill="#8b949e"/><text x="247" y="169" font-size="13" font-weight="600" fill="#7d8590">637</text>
-<text x="196" y="196" font-size="13" text-anchor="end" fill="#7d8590">+ Chunkgen Overclocked</text><rect x="206" y="181" width="92" height="21" rx="4" fill="#2f81f7"/><text x="306" y="196" font-size="13" font-weight="600" fill="#2f81f7">1,756</text>
+<text x="196" y="169" font-size="13" text-anchor="end" fill="#7d8590">Stock</text><rect x="206" y="154" width="35" height="21" rx="4" fill="#8b949e"/><text x="249" y="169" font-size="13" font-weight="600" fill="#7d8590">637</text>
+<text x="196" y="196" font-size="13" text-anchor="end" fill="#7d8590">1.1</text><rect x="206" y="181" width="114" height="21" rx="4" fill="#2f81f7"/><text x="328" y="196" font-size="13" font-weight="600" fill="#2f81f7">2,084</text>
 <text x="0" y="232" font-size="14" font-weight="600" fill="#7d8590">142 server mods</text>
-<text x="196" y="257" font-size="13" text-anchor="end" fill="#7d8590">C2ME + ScalableLux</text><rect x="206" y="242" width="47" height="21" rx="4" fill="#8b949e"/><text x="261" y="257" font-size="13" font-weight="600" fill="#7d8590">893</text>
-<text x="196" y="284" font-size="13" text-anchor="end" fill="#7d8590">+ Chunkgen Overclocked</text><rect x="206" y="269" width="95" height="21" rx="4" fill="#2f81f7"/><text x="309" y="284" font-size="13" font-weight="600" fill="#2f81f7">1,802</text>
+<text x="196" y="257" font-size="13" text-anchor="end" fill="#7d8590">Stock</text><rect x="206" y="242" width="49" height="21" rx="4" fill="#8b949e"/><text x="263" y="257" font-size="13" font-weight="600" fill="#7d8590">893</text>
+<text x="196" y="284" font-size="13" text-anchor="end" fill="#7d8590">1.1</text><rect x="206" y="269" width="125" height="21" rx="4" fill="#2f81f7"/><text x="339" y="284" font-size="13" font-weight="600" fill="#2f81f7">2,293</text>
 </svg>

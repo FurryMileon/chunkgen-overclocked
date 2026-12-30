@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description='Check 289 FULL chunks on fresh installs and after restarting.')
     parser.add_argument('output', type=Path)
     parser.add_argument('--server', type=Path, required=True, help='Fabric 26.4.1 server install with an accepted EULA')
-    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.0.7.jar')))
+    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.1.0.jar')))
     parser.add_argument('--packs', type=Path, default=os.getenv('PACKS') or None,
                         help='Root containing worldgen/mods and big/mods (or set PACKS)')
     parser.add_argument('--owner-mods', type=Path, default=os.getenv('OWNER_MODS') or None,

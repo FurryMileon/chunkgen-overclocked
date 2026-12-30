@@ -42,7 +42,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(value = ChunkRegion.class, priority = 1000)
-public abstract class MixinChunkRegion implements RegionView {
+public abstract class MixinChunkRegion implements RegionView, io.github.furrymileon.overclocked.calls.RegionAccess {
     @Shadow @Final private Chunk centerPos;
     @Shadow @Final private ServerWorld world;
     @Shadow @Final private ChunkGenerationStep generationStep;
@@ -64,6 +64,18 @@ public abstract class MixinChunkRegion implements RegionView {
             & WorldgenMixins.unmodified(ChunkGenerationStep.class, "directDependencies", "targetStatus")
             & WorldgenMixins.unmodified(GenerationDependencies.class, "get", "size")
             & WorldgenMixins.unmodified(ChunkStatus.class, "isAtMost");
+
+    @Unique private static final boolean c2me$plainBiomes = WorldgenMixins.unmodified(ChunkRegion.class, "getBiome")
+            && WorldgenMixins.unmodified(ProtoChunk.class, "getBiome", "getMaxStatus");
+
+    @Override public Object overclocked$lookup(int x, int z, boolean biome) {
+        if (!c2me$inlineZone || !com.ishland.c2me.opts.worldgen.general.common.region.FeatureReads.PLAIN
+                || blockStateWriteRadius < 0 || Math.abs(centerX - x) > blockStateWriteRadius
+                || Math.abs(centerZ - z) > blockStateWriteRadius) return null;
+        ProtoChunk chunk = c2me$featureChunk(x, z);
+        if (biome && (!c2me$plainBiomes || chunk == null || !chunk.getMaxStatus().isAtLeast(ChunkStatus.BIOMES))) return null;
+        return chunk;
+    }
 
     @Override public ProtoChunk c2me$featureChunk(int x, int z) {
         if (!c2me$plainLookup || centerPos.getClass() != ProtoChunk.class || !chunks.isWithinBounds(x, z)

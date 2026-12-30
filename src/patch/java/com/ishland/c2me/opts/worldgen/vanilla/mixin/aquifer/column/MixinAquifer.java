@@ -44,12 +44,15 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = AquiferSampler.Impl.class, priority = 1000)
 public abstract class MixinAquifer implements ColumnAir, ColumnAir.Positional {
     @Shadow @Final private Long2IntMap surfaceLevelCache;
     @Shadow @Final private Sampler.Contextual surfaceLevel;
     @Shadow @Final private AquiferSampler.FluidLevelSampler fluidLevelSampler;
+    @Shadow @Final private int maxY;
     @Shadow @Final private static int[][] CHUNK_POS_OFFSETS;
     @Unique private static final boolean c2me$hasNeighbors = c2me$containsNeighborhood();
     @Unique private int c2me$airFromY = Integer.MAX_VALUE;
@@ -124,6 +127,16 @@ public abstract class MixinAquifer implements ColumnAir, ColumnAir.Positional {
     }
 
     @Override public boolean c2me$canGroupLevels() { return c2me$levelConfig != null; }
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void c2me$upperInterval(ContextualSamplerProvider samplers, AquiferSampler.Config config,
+                                    RandomSplitter random, SamplingRegion volume, AquiferSampler.FluidLevelSampler picker,
+                                    CallbackInfo ci) {
+        if (c2me$airFromY != Integer.MAX_VALUE || maxY >= 2048 || volume.stepBlockY() != 1
+                || volume.minBlockY() < -2048 || !ColumnAir.regular(picker)) return;
+        int sea = picker.getFluidLevel(0, 0, 0).y();
+        if (sea < 2048) c2me$airFromY = Math.max(Math.max(sea, -54), maxY + 1);
+    }
 
     @Override public int c2me$columnAirFromY() { return c2me$airFromY; }
 

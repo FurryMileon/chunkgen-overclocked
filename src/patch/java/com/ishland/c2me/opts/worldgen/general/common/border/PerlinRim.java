@@ -24,11 +24,7 @@ package com.ishland.c2me.opts.worldgen.general.common.border;
 import com.ishland.c2me.base.common.theinterface.INativePerlinSampler;
 import com.ishland.c2me.base.common.theinterface.INativeSampleBuffer;
 import com.ishland.c2me.base.mixin.access.ICompositeNoiseSampler;
-import com.ishland.c2me.base.mixin.access.ILatticedNoiseSampler;
 import com.ishland.c2me.opts.worldgen.general.common.cave.PerlinLayers;
-import com.ishland.c2me.opts.worldgen.general.mixin.border.LegacySmear;
-import com.ishland.c2me.opts.worldgen.general.mixin.shift.NoiseOffsets;
-import net.minecraft.util.math.noise.LegacyPerlinNoiseSampler;
 import net.minecraft.util.math.noise.NoiseSampler;
 import net.minecraft.util.math.noise.SamplingRegion;
 import net.minecraft.world.gen.sampler.PooledSampleBuffer;
@@ -40,33 +36,13 @@ public final class PerlinRim {
     private final double xzScale, yScale;
     private final VolumeRim rim = new VolumeRim();
     private final INativePerlinSampler.Stack stack;
+    private volatile INativePerlinSampler.Stack fine;
 
     private PerlinRim(NoiseSampler source, double xzScale, double yScale) {
         this.source = source;
         this.xzScale = xzScale;
         this.yScale = yScale;
-        this.stack = prepare((ICompositeNoiseSampler) source, xzScale, yScale);
-    }
-
-    private static INativePerlinSampler.Stack prepare(ICompositeNoiseSampler source, double xz, double y) {
-        var layers = source.getComponents();
-        if (!(layers[0].noise() instanceof INativePerlinSampler sampler)) return null;
-        var stack = sampler.c2me$allocateStack(layers.length);
-        if (stack == null) return null;
-        for (int i = 0; i < layers.length; i++) {
-            var layer = layers[i];
-            var noise = layer.noise();
-            var offsets = (NoiseOffsets) noise;
-            double smear = 0;
-            if (noise instanceof LegacyPerlinNoiseSampler) {
-                smear = ((LegacySmear) noise).c2me$smear();
-                if (!(smear >= 0x1p-30 && Double.isFinite(smear))) return null;
-            }
-            stack.prepare(i, ((ILatticedNoiseSampler) noise).getPermutation(), offsets.c2me$offsetX(),
-                    offsets.c2me$offsetY(), offsets.c2me$offsetZ(), xz * layer.frequency(), y * layer.frequency(),
-                    layer.amplitude(), smear);
-        }
-        return stack;
+        this.stack = PerlinLayers.prepare(((ICompositeNoiseSampler) source).getComponents(), xzScale, yScale, 49);
     }
 
     public static PerlinRim create(NoiseSampler source, double xzScale, double yScale) {
@@ -83,21 +59,33 @@ public final class PerlinRim {
         if (noise != source || amplitude != 1.0f
                 || Double.doubleToRawLongBits(xzScale) != Double.doubleToRawLongBits(this.xzScale)
                 || Double.doubleToRawLongBits(yScale) != Double.doubleToRawLongBits(this.yScale)) return -1;
-        if (stack != null && volume.sizeX() <= 2 && volume.sizeZ() <= 2 && volume.sizeY() == 49
-                && volume.minBlockY() == -64 && volume.stepBlockX() == 4 && volume.stepBlockZ() == 4
-                && volume.stepBlockY() == 8 && output.count() == volume.getVolume()
+        if (stack != null && volume.minBlockY() == -64 && volume.stepBlockX() == 4 && volume.stepBlockZ() == 4
+                && output.count() == volume.getVolume()
                 && (output.getClass() == SampleBuffer.class || output.getClass() == PooledSampleBuffer.class)) {
-            sample(output, volume, false);
-            return 0;
+            if (volume.sizeY() == 97 && volume.stepBlockY() == 4 && volume.sizeX() <= 5 && volume.sizeZ() <= 5) {
+                var table = fine;
+                if (table == null) fine = table = PerlinLayers.prepare(((ICompositeNoiseSampler) source).getComponents(),
+                        xzScale, yScale, 97);
+                sample(output, volume, table);
+                return 0;
+            }
+            if (volume.sizeY() == 49 && volume.stepBlockY() == 8 && volume.sizeX() <= 2 && volume.sizeZ() <= 2) {
+                sample(output, volume, stack);
+                return 0;
+            }
         }
         return rim.sample(this, output, volume, PerlinRim::sample);
     }
 
     private void sample(SampleBuffer output, SamplingRegion volume, boolean clipped) {
         if (clipped) output.fill(0.0f);
-        if (stack != null && output instanceof INativeSampleBuffer buffer) {
-            if (stack.sample(buffer.c2me$getHeapBackedMemorySegment(), volume.sizeX(), volume.sizeZ(),
-                    volume.minBlockX(), volume.minBlockZ())) return;
+        sample(output, volume, stack);
+    }
+
+    private void sample(SampleBuffer output, SamplingRegion volume, INativePerlinSampler.Stack table) {
+        if (table != null && output instanceof INativeSampleBuffer buffer) {
+            if (table.sample(buffer.c2me$getHeapBackedMemorySegment(), volume.sizeX(), volume.sizeZ(),
+                    volume.minBlockX(), volume.minBlockY(), volume.minBlockZ())) return;
             output.fill(0.0f);
         }
         source.fill(output, volume, xzScale, yScale, 1.0f);

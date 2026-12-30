@@ -1,0 +1,19 @@
+[
+  {
+    "id": "terrain_slabs.shape-table",
+    "mod": "terrain_slabs",
+    "version": "3.5.2",
+    "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+    "cost": "repeat collision shape tests for each adjacent block",
+    "mixins": [
+      "SlabCalls"
+    ],
+    "hashes": {
+      "net.countered.terrainslabs.feature.generation.SlabFeature#isPosUpDownValid": "78efc7b098c8f375074209a75ae3e826cc5e92109bdffe2653a0f7f11fec2351",
+      "net.countered.terrainslabs.feature.generation.SlabFeature#isCollisionShapeEmpty": "99144001c9b1a3aa882eaa360c80d809ced1ef12b45a455a80700448ccd85caf",
+      "net.countered.terrainslabs.feature.generation.SlabFeature#validSurroundingBottom": "c203a036da26ac33fbbc2c67f48040e909c78f5fe71f313dbfe4cd85917831fb",
+      "net.countered.terrainslabs.feature.generation.SlabFeature#shouldPlaceTopSlab": "15e0b4153c93f50e06f0d55cc488c8dcf4a011a066929ee8b8d8c749e58a1cb8",
+      "net.countered.terrainslabs.feature.generation.SlabFeature#isValidTopDirection": "e2f727c7813a017fc21fbc2c3200626190d5856f7232fbbe04e93f55d442ff94"
+    }
+  }
+]

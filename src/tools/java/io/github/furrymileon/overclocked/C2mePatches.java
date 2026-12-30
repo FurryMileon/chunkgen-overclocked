@@ -103,6 +103,7 @@ final class C2mePatches {
             String path = source.substring(source.indexOf("/mixin/") + 7);
             return switch (path.split("/")[0]) {
                 case "border", "shift", "cave" -> "shifts";
+                case "modheights" -> "mod-calls";
                 case "ridges", "columns", "density" -> "density";
                 case "aquifer", "column" -> "aquifer";
                 case "structure_weight_sampler" -> "beard";
@@ -198,6 +199,10 @@ final class C2mePatches {
                 "com.ishland.c2me.opts.dfc.common.gen.jvm.support.SplineSupport",
                 "com.ishland.c2me.opts.dfc.common.gen.jvm.emitters.BinaryNodeBytecodeEmitters$MulEmitter"));
         groups.get("native").targets.add("com.ishland.c2me.opts.natives_math.common.BindingsTemplate");
+        groups.get("mod-calls").mixins.add("ColumnScope");
+        groups.get("mod-calls").targets.addAll(List.of("net.minecraft.world.level.chunk.ChunkGenerator",
+                "net.minecraft.server.level.WorldGenRegion", "net.minecraft.world.level.LevelReader",
+                "net.minecraft.world.level.biome.BiomeResolver"));
         groups.values().forEach(g -> declarations.add(g.json()));
     }
 

@@ -20,13 +20,15 @@ TARGET_IMPL(c2me_natives_ore_columns, int64_t, (const double *restrict spheres, 
 
 #if defined(__AVX512VBMI__)
 TARGET_IMPL(c2me_natives_perlin_prepare_layer, void, (perlin_layer_t *restrict layer, const uint8_t *restrict perm,
-            double ox, double oy, double oz, double xzScale, double yScale, float amplitude, double smear) {
-    prepare_perlin_layer(layer, perm, ox, oy, oz, xzScale, yScale, amplitude, smear);
+            double ox, double oy, double oz, double xzScale, double yScale, float amplitude, double smear, int32_t height) {
+    prepare_perlin_layer(layer, perm, ox, oy, oz, xzScale, yScale, amplitude, smear, height);
 })
 
 TARGET_IMPL(c2me_natives_perlin_sample_stack, bool, (const perlin_layer_t *restrict layers, int32_t count,
-            float *restrict output, int32_t nx, int32_t nz, int32_t x, int32_t z) {
-    return sample_perlin_stack(layers, count, output, nx, nz, x, z);
+            float *restrict output, int32_t nx, int32_t nz, int32_t x, int32_t z, int32_t height, int32_t firstY) {
+    if (height == 384) return sample_perlin_grid(layers, count, output, 1, 8, x, z, 384, firstY);
+    if (height == 97) return sample_perlin_grid(layers, count, output, nx, nz, x, z, 97, 0);
+    return sample_perlin_grid(layers, count, output, nx, nz, x, z, 49, 0);
 })
 #endif
 

@@ -23,10 +23,12 @@ package com.ishland.c2me.opts.worldgen.vanilla.common.surface;
 
 import io.github.furrymileon.overclocked.Overclocked;
 import io.github.furrymileon.overclocked.compiler.Kernels;
+import io.github.furrymileon.overclocked.climate.RegionProgram;
 import com.ishland.c2me.base.common.util.MixinObserver;
 import com.ishland.c2me.base.common.util.WorldgenMixins;
 import com.ishland.c2me.opts.worldgen.general.common.region.SectionData;
 import com.ishland.c2me.opts.worldgen.general.mixin.region.BlockPaletteAccess;
+import com.ishland.c2me.opts.worldgen.vanilla.mixin.surface.SurfaceBiomes;
 import net.minecraft.block.BlockState;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.util.collection.EmptyPaletteStorage;
@@ -58,6 +60,8 @@ import java.util.List;
 
 public final class SurfaceRuleProgram {
     private static final boolean COMPILE = Overclocked.enabled("c2me.compiled-surface");
+    private static final boolean TILE_MASKS = COMPILE
+            && WorldgenMixins.unmodified(MaterialRuleContext.class, "getBlockX", "getBlockY", "getBlockZ");
     private static final BlockStateRule NO_MATCH = (x, y, z) -> null;
     private static final Class<?> RULE_LIST = List.of().getClass();
     private static final Class<?> SHORT_RULE_LIST = List.of(Boolean.TRUE).getClass();
@@ -185,6 +189,12 @@ public final class SurfaceRuleProgram {
             }
         }
         if (!multiple) return first;
+        if (TILE_MASKS && end <= Integer.SIZE && first instanceof Guard g
+                && g.test instanceof ScalarSurfaceTests.NoiseRange range
+                && range.noise() instanceof ScalarSurfaceTests.TileSource source) {
+            NoiseBands bands = noiseBands(children, end, source.c2me$tileContext());
+            if (bands != null) return bands;
+        }
         if (COMPILE && end >= 8) {
             int write = 0;
             for (int i = 0; i < end;) {
@@ -219,6 +229,20 @@ public final class SurfaceRuleProgram {
             end = write;
         }
         return new Sequence(children, end, count);
+    }
+
+    private static NoiseBands noiseBands(BlockStateRule[] children, int end, MaterialRuleContext context) {
+        if (context == null) return null;
+        NoiseBands bands = new NoiseBands(context, end);
+        for (int i = 0; i < end; i++) {
+            if (!(children[i] instanceof Guard g) || !(g.test instanceof ScalarSurfaceTests.NoiseRange range)
+                    || !(range.noise() instanceof ScalarSurfaceTests.TileSource source)
+                    || source.c2me$tileContext() != context) return null;
+            BlockState state = constantState(g.followup);
+            if (state == null) return null;
+            bands.set(i, range, state);
+        }
+        return bands;
     }
 
     private static final class BiomeSwitch implements BlockStateRule {
@@ -313,9 +337,17 @@ public final class SurfaceRuleProgram {
 
         Sequence sequence = strata instanceof Sequence s ? s : null;
         int tail = 0;
+        NoiseBands bands = null;
         if (sequence != null) {
             tail = sequence.end - 1;
             while (sequence.children[tail] == NO_MATCH) tail--;
+            if (sequence.children[tail] instanceof NoiseBands noise && noise.boundTo(context)) {
+                bands = noise;
+                do tail--; while (tail >= 0 && sequence.children[tail] == NO_MATCH);
+                if (tail < 0) return null;
+                if (biomes == null && (Object) context instanceof SurfaceBiomes access)
+                    biomes = access.c2me$surfaceBiomes();
+            }
             strata = sequence.children[tail];
         }
         if (!(strata instanceof Guard gradient)
@@ -326,13 +358,13 @@ public final class SurfaceRuleProgram {
         BlockStateRule strataPrefix = null;
         BiomeGates biomeGates = null;
         if (sequence != null) {
-            Step[] steps = new Step[sequence.count - gradient.count];
+            Step[] steps = new Step[sequence.count - gradient.count - (bands == null ? 0 : 1)];
             sequence.emit(steps, 0, tail);
             strataPrefix = CaveBands.compile(steps);
             biomeGates = BiomeGates.of(biomes, steps, 0, steps.length, context);
         }
         return new HeightLayers(foundationBand, foundationState, first, second, upper, surface, DepthGates.of(surface),
-                Cover.of(surface, context, biomes), strataPrefix, biomeGates, gradientBand, gradientState, fallbackState);
+                Cover.of(surface, context, biomes), strataPrefix, biomeGates, gradientBand, gradientState, bands, fallbackState);
     }
 
     private record CaveBands(Step[] steps) implements BlockStateRule {
@@ -394,6 +426,8 @@ public final class SurfaceRuleProgram {
         private BlockState alternate;
         private boolean useAlternate;
         private int allOpen = Integer.MIN_VALUE;
+        private Palette<?> lastPalette;
+        private int lastSize, lastMask;
         private RegistryEntry<Biome> accepted;
         private RegistryEntry<Biome> rejected;
 
@@ -443,11 +477,17 @@ public final class SurfaceRuleProgram {
                     || palette.getSize() > Integer.SIZE) {
                 return y + 1;
             }
-            int active = 0;
-            for (int i = 0; i < palette.getSize(); i++) {
-                var entry = palette.get(i);
-                if (entry.getClass() != RegistryEntry.Reference.class) return y + 1;
-                if (open(entry)) active |= 1 << i;
+            int active = lastMask;
+            if (lastPalette != palette || lastSize != palette.getSize()) {
+                active = 0;
+                for (int i = 0; i < palette.getSize(); i++) {
+                    var entry = palette.get(i);
+                    if (entry.getClass() != RegistryEntry.Reference.class) return y + 1;
+                    if (open(entry)) active |= 1 << i;
+                }
+                lastPalette = palette;
+                lastSize = palette.getSize();
+                lastMask = active;
             }
             if (active == 0) return bottom;
             if (Integer.bitCount(active) == palette.getSize()) return openBottom(bottom, y);
@@ -608,7 +648,7 @@ public final class SurfaceRuleProgram {
                                 OreWitness first, OreWitness second, BooleanSupplier upper,
                                 BlockStateRule surface, DepthGates surfaceGates, Cover cover, BlockStateRule strataPrefix, BiomeGates biomeGates,
                                 ScalarSurfaceTests.VerticalBand gradient, BlockState gradientState,
-                                BlockState fallbackState) implements UniformRule {
+                                NoiseBands bands, BlockState fallbackState) implements UniformRule {
         @Override public int uniformBottom(int y, int depthAbove, int groundBottom, int fluidHeight) {
             int bottom = foundation.uniformBottom(y);
             if (bottom > y) return bottom;
@@ -635,6 +675,7 @@ public final class SurfaceRuleProgram {
             if (bottom > y) return bottom;
             bottom = first.missBottom(second, bottom, y);
             if (biomeGates != null && bottom <= y) bottom = biomeGates.spanBottom(Math.max(bottom, groundBottom), y);
+            if (bands != null && bottom <= y && !gradient.at(y)) bottom = bands.uniformBottom(bottom, y);
             if (cover != null) cover.selected = false;
             return bottom;
         }
@@ -644,7 +685,9 @@ public final class SurfaceRuleProgram {
             if (cover != null && cover.selected) {
                 return cover.exceptions != null && cover.exceptions.useAlternate ? cover.exceptions.alternate : cover.state;
             }
-            return gradient.at(y) ? gradientState : fallbackState;
+            if (gradient.at(y)) return gradientState;
+            BlockState alternate = bands == null ? null : bands.at(y);
+            return alternate != null ? alternate : fallbackState;
         }
 
         @Override public BlockState tryApply(int x, int y, int z) {
@@ -659,7 +702,9 @@ public final class SurfaceRuleProgram {
                 result = strataPrefix.tryApply(x, y, z);
                 if (result != null) return result;
             }
-            return gradient.get() ? gradientState : fallbackState;
+            if (gradient.get()) return gradientState;
+            BlockState alternate = bands == null ? null : bands.tryApply(x, y, z);
+            return alternate != null ? alternate : fallbackState;
         }
     }
 
@@ -710,7 +755,10 @@ public final class SurfaceRuleProgram {
         }
     }
 
-    private static final class Sequence implements Shape {
+    private static final class Sequence implements Shape, RegionProgram {
+        @Override public Object overclocked$bind(Object context) {
+            return link(this, null, (MaterialRuleContext) context);
+        }
         final BlockStateRule[] children;
         final int end, count;
         private BlockStateRule bound;

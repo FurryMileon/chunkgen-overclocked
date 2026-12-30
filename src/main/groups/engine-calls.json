@@ -1,0 +1,9 @@
+[{
+  "id": "c2me.shape-answers",
+  "mod": "c2me",
+  "version": "0.4.2-alpha.0.175+26.4.1",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "cost": "repeat immutable shape checks",
+  "mixins": ["StateShapes"],
+  "targets": ["net.minecraft.world.level.block.state.BlockState", "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase", "net.minecraft.world.phys.shapes.Shapes"]
+}]

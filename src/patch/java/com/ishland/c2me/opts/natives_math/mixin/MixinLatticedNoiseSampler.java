@@ -45,8 +45,8 @@ public class MixinLatticedNoiseSampler implements LatticedNoiseSamplerExtension,
     private MemorySegment c2me$fusedPermutationTable;
 
     @Override
-    public Stack c2me$allocateStack(int layers) {
-        return PerlinStack.allocate(layers);
+    public Stack c2me$allocateStack(int layers, int height) {
+        return PerlinStack.allocate(layers, height);
     }
 
     @Override

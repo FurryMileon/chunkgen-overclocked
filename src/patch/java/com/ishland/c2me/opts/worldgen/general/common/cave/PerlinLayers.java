@@ -21,9 +21,13 @@
 
 package com.ishland.c2me.opts.worldgen.general.common.cave;
 
+import com.ishland.c2me.base.common.theinterface.INativePerlinSampler;
 import com.ishland.c2me.base.common.theinterface.INativeSampleBuffer;
 import com.ishland.c2me.base.common.util.WorldgenMixins;
 import com.ishland.c2me.base.mixin.access.ICompositeNoiseSampler;
+import com.ishland.c2me.base.mixin.access.ILatticedNoiseSampler;
+import com.ishland.c2me.opts.worldgen.general.mixin.border.LegacySmear;
+import com.ishland.c2me.opts.worldgen.general.mixin.shift.NoiseOffsets;
 import net.minecraft.SharedConstants;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.noise.CompositeNoiseSampler;
@@ -60,6 +64,7 @@ public final class PerlinLayers {
     }
 
     private final CompositeNoiseSampler.Component[] layers;
+    private volatile INativePerlinSampler.Stack tiles;
 
     private PerlinLayers(CompositeNoiseSampler.Component[] layers) { this.layers = layers; }
 
@@ -90,6 +95,33 @@ public final class PerlinLayers {
                     || !(Math.abs(layer.frequency()) <= 0x1p16) || !(Math.abs(layer.amplitude()) <= 0x1p16f)) return false;
         }
         return true;
+    }
+
+    public INativePerlinSampler.Stack tiles() {
+        var result = tiles;
+        if (result == null) tiles = result = prepare(layers, 1.0, 1.0, 384);
+        return result;
+    }
+
+    public static INativePerlinSampler.Stack prepare(CompositeNoiseSampler.Component[] layers,
+                                                     double xz, double y, int height) {
+        if (layers.length == 0 || !(layers[0].noise() instanceof INativePerlinSampler sampler)) return null;
+        var stack = sampler.c2me$allocateStack(layers.length, height);
+        if (stack == null) return null;
+        for (int i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            var noise = layer.noise();
+            if (!(noise instanceof NoiseOffsets offsets) || !(noise instanceof ILatticedNoiseSampler lattice)) return null;
+            double smear = 0;
+            if (noise instanceof LegacyPerlinNoiseSampler) {
+                if (!(noise instanceof LegacySmear legacy)) return null;
+                smear = legacy.c2me$smear();
+                if (!(smear >= 0x1p-30 && Double.isFinite(smear))) return null;
+            }
+            stack.prepare(i, lattice.getPermutation(), offsets.c2me$offsetX(), offsets.c2me$offsetY(),
+                    offsets.c2me$offsetZ(), xz * layer.frequency(), y * layer.frequency(), layer.amplitude(), smear);
+        }
+        return stack;
     }
 
     public int size() { return layers.length; }

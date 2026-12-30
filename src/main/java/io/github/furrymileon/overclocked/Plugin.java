@@ -22,8 +22,15 @@ public final class Plugin implements IMixinConfigPlugin {
     @Override public List<String> getMixins() {
         WorkerBudgetAdapter.restoreDefault();
         suspendLoadedTargets();
-        return Overclocked.registry().mixins.stream()
-                .filter(name -> !name.contains(".sync_entities.") || PatchOptions.syncEntityManager).toList();
+        var result = new java.util.ArrayList<String>();
+        for (String name : Overclocked.registry().mixins) {
+            if (!name.contains(".sync_entities.") || PatchOptions.syncEntityManager) result.add(name);
+        }
+        if (Overclocked.enabled("c2me.mod-calls")) {
+            if (ModCalls.install()) result.add(ModCalls.MARKER);
+            else result.remove("ColumnScope");
+        }
+        return result;
     }
     private static void suspendLoadedTargets() {
         var tracker = MixinService.getService().getClassTracker();
@@ -32,9 +39,16 @@ public final class Plugin implements IMixinConfigPlugin {
 
     @Override public boolean shouldApplyMixin(String target, String mixin) { return true; }
     @Override public String getRefMapperConfig() { return null; }
-    @Override public void acceptTargets(Set<String> mine, Set<String> others) {}
+    private Set<String> shared = Set.of();
+    @Override public void acceptTargets(Set<String> mine, Set<String> others) {
+        var overlap = new java.util.HashSet<>(mine);
+        overlap.retainAll(others);
+        shared = overlap;
+    }
     @Override public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {
         if (mixin.startsWith("io.github.furrymileon.overclocked.mixin.members.")) Members.apply(node);
+        if (mixin.endsWith(".SlabCalls")) ModCalls.apply(node, true);
+        if (mixin.endsWith("." + ModCalls.MARKER) && !shared.contains(target)) ModCalls.apply(node, false);
     }
     @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {}
 }

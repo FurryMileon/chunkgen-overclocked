@@ -1,0 +1,24 @@
+[
+  {
+    "id": "lithostitched.quart-rules",
+    "mod": "lithostitched",
+    "version": "2.0.9",
+    "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+    "cost": "rebuild condition lists and repeat bounded climate lookups",
+    "mixins": [
+      "climate.ConditionListMixin",
+      "climate.QuartMixin"
+    ],
+    "hashes": {
+      "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource#createResolverForChunk": "ff46295a76ec77be3f413fdfdfb4273a1ca48eb0bfe66b68a2b98e212767c5cd",
+      "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource#getNoiseBiome": "71bb8cb91281990e78526e18c51e113cb622a59e02015384476c4c57d92aad7e",
+      "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource#lambda$createResolverForChunk$0": "37713e970a59520afd86f2b585dde30db88a5b06338f38bddc4cc5422002303c",
+      "dev.worldgen.lithostitched.impl.worldgen.material.condition.AllOfCondition#compile": "9d20330acc36d643b4079e9b5de38a032ec6a181e7fa9c9facc3f85a51d15956",
+      "dev.worldgen.lithostitched.impl.worldgen.material.condition.AllOfCondition#lambda$compile$1": "39a5f63b7f89064a9b6171f8453f15dae3705648e1c93e59da4b60befa5703e8",
+      "dev.worldgen.lithostitched.impl.worldgen.material.condition.AllOfCondition#lambda$compile$0": "ab56fb3bdfac91a318c1e0a3c1142fb009bc96f06487d9524781448a26c8c62c",
+      "dev.worldgen.lithostitched.impl.worldgen.material.condition.AnyOfCondition#compile": "a4a81f11bc028c8ed56aea9c4e4b2d3f9da300019d3bd9dbee44918fb0f433d0",
+      "dev.worldgen.lithostitched.impl.worldgen.material.condition.AnyOfCondition#lambda$compile$1": "99393c31a1654182d9d5cc75b48ace9dd8163d45612a7939ecd1e0deffdd6928",
+      "dev.worldgen.lithostitched.impl.worldgen.material.condition.AnyOfCondition#lambda$compile$0": "383ebfbbcae6986a191d1c206bd5cd0f21ee3c86f7b8864569a4ae47d36ff627"
+    }
+  }
+]

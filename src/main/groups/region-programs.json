@@ -1,0 +1,18 @@
+[
+  {
+    "id": "terrablender.region-programs",
+    "mod": "terrablender",
+    "version": "26.3.0.0.11",
+    "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+    "cost": "walk each region's surface sequence per block",
+    "mixins": [
+      "climate.RegionProgramsMixin",
+      "climate.RuleContext"
+    ],
+    "hashes": {
+      "terrablender.worldgen.surface.NamespacedSurfaceRuleSource#compile": "57a3217a6d86add3001700d79b4c9a3f2a4d7b0940e3b9c755826720dd3e9fda",
+      "terrablender.worldgen.surface.NamespacedSurfaceRuleSource#lambda$compile$0": "33cbfaa25f5fa7877520d6fc56964804111f6039c1451902c92b5ce831223f00",
+      "terrablender.worldgen.surface.MaterialRuleCompiler#compile": "73a288e60aa7df78662361e8e8d6ca3f3f0a958f94f1c7ff900c1c31f8c30f9d"
+    }
+  }
+]

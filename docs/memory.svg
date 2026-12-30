@@ -1,6 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="128" viewBox="0 0 760 128" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
-<text x="0" y="20" font-size="16" font-weight="600" fill="#7d8590">Peak heap in a plain world, server started with 10 GiB (less is better)</text>
-<text x="196" y="59" font-size="13" text-anchor="end" fill="#7d8590">C2ME</text><rect x="206" y="44" width="315" height="21" rx="4" fill="#e5534b"/><text x="529" y="59" font-size="13" font-weight="600" fill="#e5534b">out of memory, 0 of 3 runs finished</text>
-<text x="196" y="86" font-size="13" text-anchor="end" fill="#7d8590">C2ME + ScalableLux</text><rect x="206" y="71" width="303" height="21" rx="4" fill="#8b949e"/><text x="517" y="86" font-size="13" font-weight="600" fill="#7d8590">10.0 GiB</text>
-<text x="196" y="113" font-size="13" text-anchor="end" fill="#7d8590">+ Chunkgen Overclocked</text><rect x="206" y="98" width="136" height="21" rx="4" fill="#2f81f7"/><text x="350" y="113" font-size="13" font-weight="600" fill="#2f81f7">4.5 GiB</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="300" viewBox="0 0 760 300" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<text x="0" y="20" font-size="16" font-weight="600" fill="#7d8590">Memory in a plain world (less is better)</text>
+<text x="0" y="56" font-size="14" font-weight="600" fill="#7d8590">Mean peak heap</text>
+<text x="196" y="81" font-size="13" text-anchor="end" fill="#7d8590">Stock</text><rect x="206" y="66" width="357" height="21" rx="4" fill="#8b949e"/><text x="571" y="81" font-size="13" font-weight="600" fill="#7d8590">10.0 GiB</text>
+<text x="196" y="108" font-size="13" text-anchor="end" fill="#7d8590">1.1</text><rect x="206" y="93" width="161" height="21" rx="4" fill="#2f81f7"/><text x="375" y="108" font-size="13" font-weight="600" fill="#2f81f7">4.50 GiB</text>
+<text x="0" y="144" font-size="14" font-weight="600" fill="#7d8590">Mean peak process memory</text>
+<text x="196" y="169" font-size="13" text-anchor="end" fill="#7d8590">Stock</text><rect x="206" y="154" width="400" height="21" rx="4" fill="#8b949e"/><text x="614" y="169" font-size="13" font-weight="600" fill="#7d8590">11.2 GiB</text>
+<text x="196" y="196" font-size="13" text-anchor="end" fill="#7d8590">1.1</text><rect x="206" y="181" width="222" height="21" rx="4" fill="#2f81f7"/><text x="436" y="196" font-size="13" font-weight="600" fill="#2f81f7">6.22 GiB</text>
+<text x="0" y="232" font-size="14" font-weight="600" fill="#7d8590">Allocated per chunk</text>
+<text x="196" y="257" font-size="13" text-anchor="end" fill="#7d8590">Stock</text><rect x="206" y="242" width="400" height="21" rx="4" fill="#8b949e"/><text x="614" y="257" font-size="13" font-weight="600" fill="#7d8590">5,242 KiB</text>
+<text x="196" y="284" font-size="13" text-anchor="end" fill="#7d8590">1.1</text><rect x="206" y="269" width="64" height="21" rx="4" fill="#2f81f7"/><text x="278" y="284" font-size="13" font-weight="600" fill="#2f81f7">834 KiB</text>
 </svg>

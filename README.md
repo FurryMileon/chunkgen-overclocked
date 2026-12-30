@@ -12,33 +12,35 @@ Use Minecraft 26.4.1 and Java 25. Put the jar from [Releases](https://github.com
 
 ## How it was measured
 
-Ryzen 9 7950X3D, 32 threads, `-Xmx10G`, Minecraft 26.4.1, C2ME .175, ScalableLux .11. Every server first generated 25,000 chunks to warm up. The time includes the final save, and every chunk was checked on disk. Results vary by about 1%.
+Ryzen 9 7950X3D, 32 threads, `-Xmx10G`, Minecraft 26.4.1, C2ME .175 and ScalableLux .11. Each server warmed up on 25,000 chunks, then saved 100,000 in the plain world or 50,000 with a mod pack. The averages include the final save and filesystem sync, and every chunk was checked on disk.
+
+The 1.1 figures were measured with the 1.1.0 build.
 
 <details>
 <summary>Numbers</summary>
 
-| Speed | Stock | With this mod |
+| Chunks saved per second | Stock | 1.1 |
 |---|---:|---:|
-| Plain world | 1,412 | **7,626** |
-| 54 world generation mods | 637 | **1,756** |
-| 142 server mods | 893 | **1,802** |
+| Plain world | 1,412 | **7,318** |
+| 54 world generation mods | 637 | **2,084** |
+| 142 server mods | 893 | **2,293** |
 
-| Memory, plain world | Stock | With this mod |
+| Memory, plain world | Stock | 1.1 |
 |---|---:|---:|
-| Heap peak | 10.0 GiB | **4.5 GiB** |
-| Process peak | 11.2 GiB | **6.0 GiB** |
-| Garbage per chunk | 5,242 KiB | **868 KiB** |
+| Mean peak heap | 10.0 GiB | **4.50 GiB** |
+| Mean peak process memory | 11.2 GiB | **6.22 GiB** |
+| Allocated per chunk | 5,242 KiB | **834 KiB** |
 
-Stock means C2ME and ScalableLux. The 142-mod and memory rows come from an earlier build.
+Stock is C2ME with ScalableLux, measured separately. The stock 142-mod pack used a different Fabrolia build.
 
 </details>
 
 <details>
 <summary>Against GA2</summary>
 
-GA2 has no 26.4.1 version, so the game versions differ. Same terrain mods: Terralith, Biomes O' Plenty, Nullscape. No GPU.
+Earlier CPU-only comparison on the same route with Terralith, Biomes O' Plenty and Nullscape. After a 25,000-chunk warm-up, each run saved and verified 18,750 chunks. GA2 has no 26.4.1 version, so the game and mod versions differ.
 
-| | Chunks per second |
+| | Chunks saved per second |
 |---|---:|
 | GA2 2.1.1.281 on 26.1.2 | 1,723 |
 | This mod on 26.4.1 | **2,070** |
