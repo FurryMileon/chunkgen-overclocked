@@ -6,6 +6,7 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
@@ -37,7 +38,88 @@ public final class ForeignHooks {
 
     private static final String CALLBACK = "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable";
 
+    private static final Set<String> VALIDATION_EXCEPTIONS = Set.of("java/lang/RuntimeException",
+            "java/lang/IllegalArgumentException", "java/lang/IllegalStateException");
+
     private ForeignHooks() {}
+
+    public static boolean validatingRedirect(MethodNode method, String target) {
+        if (!Type.INT_TYPE.equals(Type.getReturnType(method.desc))
+                || (method.access & ACC_SYNCHRONIZED) != 0 || !method.tryCatchBlocks.isEmpty()) return false;
+        var code = new ArrayList<AbstractInsnNode>();
+        for (var instruction : method.instructions) if (instruction.getOpcode() >= 0) code.add(instruction);
+        Type[] args = Type.getArgumentTypes(method.desc);
+        int callAt = args.length;
+        if (code.size() < callAt + 11 || !(code.get(callAt) instanceof MethodInsnNode call)
+                || !("L" + call.owner + ";" + call.name + call.desc).equals(target)
+                || !Type.INT_TYPE.equals(Type.getReturnType(call.desc))) return false;
+        boolean instance = call.getOpcode() != INVOKESTATIC;
+        if (instance && (call.getOpcode() != INVOKEINTERFACE && call.getOpcode() != INVOKEVIRTUAL
+                || args.length == 0 || !args[0].equals(Type.getObjectType(call.owner)))) return false;
+        Type[] passed = Type.getArgumentTypes(call.desc);
+        if (args.length != passed.length + (instance ? 1 : 0)
+                || !loads(code, 0, args, 0, args.length, args, (method.access & ACC_STATIC) == 0 ? 1 : 0)) return false;
+        for (int i = 0; i < passed.length; i++) if (!passed[i].equals(args[i + (instance ? 1 : 0)])) return false;
+
+        int at = callAt + 1;
+        if (!(code.get(at++) instanceof VarInsnNode result) || result.getOpcode() != ISTORE
+                || result.var < argumentSlots(method)
+                || !var(code, at++, ILOAD, result.var) || !integer(code.get(at++))
+                || !(code.get(at++) instanceof JumpInsnNode branch)) return false;
+        int destination = code.indexOf(executable(branch.label));
+        int end = code.size();
+        if (branch.getOpcode() == IF_ICMPNE) {
+            return destination == end - 2 && unchangedResult(code, destination, result.var)
+                    && throwsValidation(method, code, at, destination);
+        }
+        return branch.getOpcode() == IF_ICMPEQ && destination == at + 2 && unchangedResult(code, at, result.var)
+                && throwsValidation(method, code, destination, end);
+    }
+
+    private static AbstractInsnNode executable(AbstractInsnNode instruction) {
+        while (instruction != null && instruction.getOpcode() < 0) instruction = instruction.getNext();
+        return instruction;
+    }
+
+    private static boolean unchangedResult(List<AbstractInsnNode> code, int at, int result) {
+        return var(code, at, ILOAD, result) && var(code, at + 1, IRETURN, -1);
+    }
+
+    private static boolean throwsValidation(MethodNode method, List<AbstractInsnNode> code, int from, int end) {
+        if (end - from < 4 || !(code.get(from) instanceof TypeInsnNode exception) || exception.getOpcode() != NEW
+                || !VALIDATION_EXCEPTIONS.contains(exception.desc) || !var(code, from + 1, DUP, -1)
+                || !(code.get(end - 2) instanceof MethodInsnNode init) || init.getOpcode() != INVOKESPECIAL
+                || !init.owner.equals(exception.desc) || !init.name.equals("<init>")
+                || !var(code, end - 1, ATHROW, -1)) return false;
+        int at = from + 2;
+        if (init.desc.equals("()V")) return at == end - 2;
+        if (!init.desc.equals("(Ljava/lang/String;)V") || at >= end - 2
+                || !(code.get(at++) instanceof LdcInsnNode message) || !(message.cst instanceof String)) return false;
+        if (at == end - 2) return true;
+        return at + 7 == end - 2 && var(code, at++, ICONST_1, -1)
+                && code.get(at++) instanceof TypeInsnNode array && array.getOpcode() == ANEWARRAY
+                && array.desc.equals("java/lang/Object") && var(code, at++, DUP, -1) && var(code, at++, ICONST_0, -1)
+                && referenceArgument(method, code.get(at++)) && var(code, at++, AASTORE, -1)
+                && code.get(at) instanceof MethodInsnNode format && format.getOpcode() == INVOKEVIRTUAL
+                && format.owner.equals("java/lang/String") && format.name.equals("formatted")
+                && format.desc.equals("([Ljava/lang/Object;)Ljava/lang/String;");
+    }
+
+    private static boolean referenceArgument(MethodNode method, AbstractInsnNode instruction) {
+        if (!(instruction instanceof VarInsnNode load) || load.getOpcode() != ALOAD) return false;
+        int slot = (method.access & ACC_STATIC) == 0 ? 1 : 0;
+        for (Type arg : Type.getArgumentTypes(method.desc)) {
+            if (load.var == slot) return arg.getSort() >= Type.ARRAY;
+            slot += arg.getSize();
+        }
+        return false;
+    }
+
+    private static boolean integer(AbstractInsnNode instruction) {
+        int op = instruction.getOpcode();
+        return op >= ICONST_M1 && op <= ICONST_5 || instruction instanceof IntInsnNode && (op == BIPUSH || op == SIPUSH)
+                || instruction instanceof LdcInsnNode constant && constant.cst instanceof Integer;
+    }
 
     public static Map<String, Set<String>> weave(ClassNode owner, Map<String, String> merged) {
         Set<String> cuts = new HashSet<>();

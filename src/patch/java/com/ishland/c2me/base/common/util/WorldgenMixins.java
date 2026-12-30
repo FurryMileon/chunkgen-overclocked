@@ -62,7 +62,8 @@ public final class WorldgenMixins {
     private static final Logger LOGGER = LoggerFactory.getLogger("C2ME Worldgen");
     private static final String NAMES = "c2me-worldgen-names.tsv";
 
-    private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast) {}
+    private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast,
+                           Set<String> validatingWriters) {}
     private enum Scope { ALL, BODY, FAST, CACHE }
 
     private static final ClassValue<Changes> CHANGES = new ClassValue<>() {
@@ -314,6 +315,9 @@ public final class WorldgenMixins {
                 changed.removeAll(excluded);
             }
             changed.removeAll(harmless(mixin));
+            // Disk packing and palette reads don't replace the packet writer.
+            if (scope == Scope.ALL && names == null && changes.validatingWriters().contains(mixin)
+                    && changed.remove("write") && group != null) Suspensions.foreignHook(group, mixin);
             if (changed.isEmpty()) continue;
             unmodified = false;
             if (group != null) {
@@ -351,10 +355,10 @@ public final class WorldgenMixins {
                 }
             }
             if (observed != null) addedDefaults(type, observed, original, changes, bodies, fast);
-            return new Changes(changes, bodies, fast);
+            return new Changes(changes, bodies, fast, observed == null ? Set.of() : observed.validatingWriters());
         } catch (LinkageError | TypeNotPresentException unavailable) {
             final Map<String, Set<String>> everything = Map.of(type.getName(), Set.of(EVERYTHING));
-            return new Changes(everything, everything, everything);
+            return new Changes(everything, everything, everything, Set.of());
         }
     }
 
@@ -454,7 +458,7 @@ public final class WorldgenMixins {
         }
     }
 
-    private static Set<String> harmless(String mixin) {
+    static Set<String> harmless(String mixin) {
         return switch (mixin) {
             case "dev.architectury.mixin.fabric.MixinChunkMap",
                  "com.seibel.distanthorizons.fabric.mixins.server.MixinChunkMap" -> Set.of("save");

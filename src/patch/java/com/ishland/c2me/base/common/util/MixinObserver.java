@@ -51,9 +51,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class MixinObserver implements IExtension {
     record Observed(Map<String, Set<String>> changed, Map<String, Set<String>> inside, Map<String, Set<String>> fast,
-                    Set<String> replaced, Set<String> interfaces, Map<String, OperationHooks.Plan> operations) {}
+                    Set<String> replaced, Set<String> interfaces, Map<String, OperationHooks.Plan> operations,
+                    Set<String> validatingWriters) {}
 
-    private record Original(Map<String, Boolean> synthetic, List<String> interfaces) {}
+    private static final String PALETTE_PACKAGE = "net/minecraft/world/level/chunk/";
+    private static final String PALETTE_WRITE = "write(Lnet/minecraft/network/FriendlyByteBuf;Lnet/minecraft/core/IdMap;)V";
+    private static final String ID_LOOKUP = "Lnet/minecraft/core/IdMap;getId(Ljava/lang/Object;)I";
+
+    private record Original(Map<String, Boolean> synthetic, List<String> interfaces, List<String> paletteCalls) {}
 
     private record Reached(String method, boolean wrapped, boolean preserved) {}
 
@@ -98,11 +103,21 @@ public final class MixinObserver implements IExtension {
     public void preApply(ITargetClassContext context) {
         final ClassNode node = context.getClassNode();
         final Map<String, Boolean> methods = new HashMap<>(node.methods.size() * 2);
+        boolean paletteType = node.name.equals(PALETTE_PACKAGE + "LinearPalette")
+                || node.name.equals(PALETTE_PACKAGE + "HashMapPalette");
+        List<String> paletteCalls = List.of();
         for (MethodNode method : node.methods) {
             methods.put(method.name + method.desc,
                     (method.access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) == Opcodes.ACC_SYNTHETIC);
+            if (paletteType && (method.name + method.desc).equals(PALETTE_WRITE)) {
+                var calls = new ArrayList<String>();
+                for (var instruction : method.instructions) {
+                    if (instruction instanceof MethodInsnNode call) calls.add(invocation(call));
+                }
+                if (calls.contains(ID_LOOKUP)) paletteCalls = calls;
+            }
         }
-        this.pending.put(node.name, new Original(methods, List.copyOf(node.interfaces)));
+        this.pending.put(node.name, new Original(methods, List.copyOf(node.interfaces), paletteCalls));
         OverwrittenTargets.leaveOut(context);
     }
 
@@ -154,7 +169,37 @@ public final class MixinObserver implements IExtension {
         final Set<String> interfaces = new HashSet<>(original.interfaces().size() * 2);
         for (String type : original.interfaces()) interfaces.add(type.replace('/', '.'));
         OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, fast, replaced, interfaces,
-                OperationHooks.inspect(node, merged)));
+                OperationHooks.inspect(node, merged), validatingWriters(node, merged, original.paletteCalls())));
+    }
+
+    private static Set<String> validatingWriters(ClassNode node, Map<String, String> merged, List<String> original) {
+        if (original.isEmpty() || merged.containsKey(PALETTE_WRITE)) return Set.of();
+        var writers = new HashSet<String>();
+        for (var method : node.methods) {
+            if (!(method.name + method.desc).equals(PALETTE_WRITE)) continue;
+            int index = 0;
+            for (var instruction : method.instructions) {
+                if (instruction instanceof InvokeDynamicInsnNode) return Set.of();
+                if (!(instruction instanceof MethodInsnNode call)) continue;
+                String origin = node.name.equals(call.owner) ? merged.get(call.name + call.desc) : null;
+                if (origin != null && call.name.startsWith("modify$")
+                        && WorldgenMixins.harmless(origin).contains(method.name)) continue;
+                if (index == original.size()) return Set.of();
+                String expected = original.get(index++);
+                if (expected.equals(invocation(call))) continue;
+                if (!expected.equals(ID_LOOKUP) || origin == null || !call.name.startsWith("redirect$")) return Set.of();
+                var handler = node.methods.stream().filter(m -> m.name.equals(call.name) && m.desc.equals(call.desc))
+                        .findFirst().orElse(null);
+                if (handler == null || !ForeignHooks.validatingRedirect(handler, ID_LOOKUP)) return Set.of();
+                writers.add(origin);
+            }
+            return index == original.size() ? Set.copyOf(writers) : Set.of();
+        }
+        return Set.of();
+    }
+
+    private static String invocation(MethodInsnNode call) {
+        return "L" + call.owner + ";" + call.name + call.desc;
     }
 
     private static Map<String, List<MethodNode>> callers(ClassNode node, Set<String> merged,

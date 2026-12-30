@@ -1,11 +1,14 @@
 package io.github.furrymileon.overclocked;
 
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.LabelNode;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.invoke.MethodHandles;
@@ -131,6 +134,60 @@ public class ForeignHooksTest {
         var compatible = fixture.weave().get("run(ZI)I").contains(wrap.name + wrap.desc);
         assertFalse(compatible);
         fixture.invoke(fixture.load(), compatible, 7, 7, "body7");
+    }
+
+    @Test void aRedirectCanValidateTheOriginalResultWithoutReplacingIt() throws Exception {
+        var type = new ClassNode();
+        try (var bytes = Validators.class.getResourceAsStream("ForeignHooksTest$Validators.class")) {
+            new ClassReader(bytes).accept(type, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+        var accepted = type.methods.stream().filter(m -> ForeignHooks.validatingRedirect(m,
+                "L" + TEST + ";fixtureId(Ljava/lang/String;I)I")).map(m -> m.name).toList();
+        assertEquals(List.of("validate"), accepted);
+        assertEquals(19, Validators.validate("entry", 19));
+        var failure = assertThrows(IllegalArgumentException.class, () -> Validators.validate("entry", -1));
+        assertEquals("missing id for entry", failure.getMessage());
+    }
+
+    public static int fixtureId(String entry, int id) {
+        return id;
+    }
+
+    static final class Validators {
+        @Redirect(method = "write", at = @At(value = "INVOKE",
+                target = "Lio/github/furrymileon/overclocked/ForeignHooksTest;fixtureId(Ljava/lang/String;I)I"))
+        static int validate(String value, int id) {
+            int result = fixtureId(value, id);
+            if (result == -1) throw new IllegalArgumentException("missing id for %s".formatted(value));
+            return result;
+        }
+
+        @Redirect(method = "write", at = @At(value = "INVOKE",
+                target = "Lio/github/furrymileon/overclocked/ForeignHooksTest;fixtureId(Ljava/lang/String;I)I"))
+        static int changeResult(String value, int id) {
+            int result = fixtureId(value, id);
+            if (result == -1) throw new IllegalArgumentException("missing id for %s".formatted(value));
+            return result + 1;
+        }
+
+        @Redirect(method = "write", at = @At(value = "INVOKE",
+                target = "Lio/github/furrymileon/overclocked/ForeignHooksTest;fixtureId(Ljava/lang/String;I)I"))
+        static int changeArgument(String value, int id) {
+            int result = fixtureId(value, 7);
+            if (result == -1) throw new IllegalArgumentException();
+            return result;
+        }
+
+        @Redirect(method = "write", at = @At(value = "INVOKE",
+                target = "Lio/github/furrymileon/overclocked/ForeignHooksTest;fixtureId(Ljava/lang/String;I)I"))
+        static int sideEffect(String value, int id) {
+            int result = fixtureId(value, id);
+            if (result == -1) {
+                note(value, id);
+                throw new IllegalArgumentException();
+            }
+            return result;
+        }
     }
 
     private static final class Fixture {
