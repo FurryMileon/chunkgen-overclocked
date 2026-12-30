@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?provide a fresh absolute result path}
 rig=${C2ME_RIG:?set C2ME_RIG to the C2ME test rig directory}
-mod=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.4.jar}
+mod=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.5.jar}
 c2me="$root/.deps/c2me.jar"
 lux="$root/.deps/scalablelux.jar"
 mkdir -p "$out"

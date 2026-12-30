@@ -47,6 +47,7 @@ public final class CompileGroups {
                     addMixinTargets(output, mixin.getAsString(), targets);
                 }
                 group.add("mixinTargets", gson.toJsonTree(targets));
+                if (!group.has("startup")) group.add("startup", new JsonArray());
                 if (group.has("hashes")) {
                     var reviewed = group.getAsJsonObject("hashes");
                     if (group.has("targets") || reviewed.isEmpty() || reviewed.entrySet().stream()

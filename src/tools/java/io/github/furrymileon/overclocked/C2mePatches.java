@@ -43,6 +43,7 @@ final class C2mePatches {
         final Set<String> mixins = new TreeSet<>();
         final Set<String> cancel = new TreeSet<>();
         final Set<String> targets = new TreeSet<>();
+        final Set<String> startup = new TreeSet<>();
 
         Group(String id) { this.id = id; }
 
@@ -61,6 +62,7 @@ final class C2mePatches {
             group.add("mixins", array(mixins));
             group.add("cancel", array(cancel));
             group.add("targets", array(targets));
+            group.add("startup", array(startup));
             return group;
         }
 
@@ -199,27 +201,39 @@ final class C2mePatches {
         groups.values().forEach(g -> declarations.add(g.json()));
     }
 
-    private static void attributeChecks(String name, ClassNode node) {
+    private void attributeChecks(String name, ClassNode node) {
         if (name.endsWith("/WorldgenMixins")) return;
+        String group = null;
+        boolean startup = false;
         for (var method : node.methods) {
             boolean changed = false;
             for (var insn : method.instructions) {
                 if (!(insn instanceof MethodInsnNode call) || !call.owner.endsWith("/OverclockedWorldgenMixins")
                         || !(call.name.startsWith("unmodified") || call.name.equals("onlyWrapped")
                         || call.name.equals("withForeignHooks"))) continue;
-                String origin = name.replace("/common/", "/mixin/");
-                String group = name.contains("/opts/worldgen/") ? groupOf(origin) : groupOf(name);
-                if (origin.contains("/region/") && (origin.contains("Palette") || origin.contains("Tick") || origin.contains("Nbt"))) {
-                    group = "palette";
+                if (group == null) {
+                    String origin = name.replace("/common/", "/mixin/");
+                    group = name.contains("/opts/worldgen/") ? groupOf(origin) : groupOf(name);
+                    if (origin.contains("/region/") && (origin.contains("Palette") || origin.contains("Tick") || origin.contains("Nbt"))) {
+                        group = "palette";
+                    }
+                    if (name.startsWith(C2ME + "threading/lighting/")) group = "lighting";
                 }
-                if (name.startsWith(C2ME + "threading/lighting/")) group = "lighting";
                 var id = new LdcInsnNode("c2me." + group);
                 method.instructions.insert(call, id);
                 method.instructions.insert(id, new MethodInsnNode(INVOKESTATIC,
                         "io/github/furrymileon/overclocked/Suspensions", "checked", "(ZLjava/lang/String;)Z", false));
                 changed = true;
             }
-            if (changed) method.maxStack++;
+            if (changed) {
+                method.maxStack++;
+                startup |= method.name.equals("<clinit>");
+            }
+        }
+        if (startup) {
+            var types = groups.computeIfAbsent(group, Group::new).startup;
+            if (name.contains("/mixin/")) addTargets(node, types);
+            else types.add(node.name.replace('/', '.'));
         }
     }
 
@@ -237,12 +251,16 @@ final class C2mePatches {
     private void addMixin(String id, String name, ClassNode node) {
         var group = groups.computeIfAbsent(id, Group::new);
         group.mixins.add(relocation.map(name).substring(MIXINS.length()).replace('/', '.'));
+        addTargets(node, group.targets);
+    }
+
+    private static void addTargets(ClassNode node, Set<String> targets) {
         var annotation = node.invisibleAnnotations.stream().filter(a -> MIXIN.equals(a.desc)).findFirst().orElseThrow();
         for (int i = 0; i < annotation.values.size(); i += 2) {
             if (!Set.of("value", "targets").contains(annotation.values.get(i))) continue;
             for (var value : (List<?>) annotation.values.get(i + 1)) {
                 String owner = value instanceof Type type ? type.getClassName() : value.toString().replace('/', '.');
-                group.targets.add(owner);
+                targets.add(owner);
             }
         }
     }

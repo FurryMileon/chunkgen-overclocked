@@ -12,6 +12,7 @@ public final class Suspensions {
     private static final Map<String, Registry.Status> failures = new LinkedHashMap<>();
     private static final Map<String, java.util.Set<String>> hooks = new LinkedHashMap<>();
     private static volatile int pending;
+    private static boolean started;
 
     public static void cause(String detail) {
         REASON.set(detail);
@@ -55,20 +56,12 @@ public final class Suspensions {
     }
 
     public static void preflight() {
-        String worldgen = "com.ishland.c2me.opts.worldgen.vanilla.common.";
-        check("c2me.beard", worldgen + "structure_weight_sampler.OverclockedStructureSupport");
-        check("c2me.terrain", worldgen + "terrain.OverclockedColumnFill");
-        check("c2me.snow", worldgen + "snow.OverclockedWarmSurface");
-        check("c2me.scheduler", "com.ishland.c2me.rewrites.chunksystem.common.statuses.VanillaWorldGenerationDelegate$OverclockedReuse");
-        flush();
-    }
-
-    private static void check(String group, String name) {
-        if (!Overclocked.enabled(group)) return;
-        try {
-            Class.forName(name);
-        } catch (ClassNotFoundException | LinkageError e) {
-            record(group, "cannot preflight " + name + ": " + e);
+        var loader = Suspensions.class.getClassLoader();
+        StartupChecks.run(Overclocked.registry().statuses(), (name, initialize) -> Class.forName(name, initialize, loader),
+                Suspensions::record);
+        synchronized (Suspensions.class) {
+            flush();
+            started = true;
         }
     }
 
@@ -94,7 +87,7 @@ public final class Suspensions {
         synchronized (Suspensions.class) {
             if (pending == 0) return;
             var all = java.util.List.copyOf(failures.values());
-            report(all.subList(all.size() - pending, all.size()));
+            report(all.subList(all.size() - pending, all.size()), !started);
             pending = 0;
         }
     }
@@ -104,7 +97,7 @@ public final class Suspensions {
                 .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("absent");
     }
 
-    private static void report(Iterable<Registry.Status> statuses) {
+    private static void report(Iterable<Registry.Status> statuses, boolean frame) {
         StringBuilder report = new StringBuilder();
         for (var status : statuses) {
             if (status.state() != Registry.State.SUSPENDED) continue;
@@ -114,9 +107,14 @@ public final class Suspensions {
                     .append(group.cost() == null ? "not isolated" : group.cost());
         }
         if (report.isEmpty()) return;
+        var log = LoggerFactory.getLogger("Chunkgen Overclocked");
+        if (!frame) {
+            log.warn("Optimization suspended while in use:{}", report);
+            return;
+        }
         var metadata = FabricLoader.getInstance().getModContainer(ID).orElseThrow().getMetadata();
         String line = "================================================================";
-        LoggerFactory.getLogger("Chunkgen Overclocked").warn("\n\n{}\nChunkgen Overclocked {} — optimizations suspended:{}\n" +
+        log.warn("\n\n{}\nChunkgen Overclocked {} — optimizations suspended:{}\n" +
                         "Пожалуйста, сообщите об этом разработчику / Please report this to the developer\n" +
                         "{}\nMinecraft {} | C2ME {} | ScalableLux {} | Chunkgen Overclocked {}\n{}",
                 line, version(ID), report, metadata.getContact().get("issues").orElseThrow(), version("minecraft"),

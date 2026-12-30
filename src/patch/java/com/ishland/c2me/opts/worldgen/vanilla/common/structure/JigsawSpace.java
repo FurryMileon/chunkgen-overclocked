@@ -42,11 +42,11 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 
 public final class JigsawSpace {
-    public static final boolean PLAIN = WorldgenMixins.unmodified(StructurePoolBasedGenerator.class, "generate:addPieces")
-            & WorldgenMixins.unmodified(StructurePoolBasedGenerator.ShapedPoolStructurePiece.class, "<init>")
-            & WorldgenMixins.unmodifiedExcept(
+    public static final boolean PLAIN = WorldgenMixins.unmodifiedExcept(
                     "com.ishland.c2me.opts.worldgen.vanilla.mixin.structure.MixinStructurePoolGenerator"::equals,
                     StructurePoolBasedGenerator.StructurePoolGenerator.class, "generatePiece")
+            & WorldgenMixins.unmodified(StructurePoolBasedGenerator.class, "generate:addPieces")
+            & WorldgenMixins.unmodified(StructurePoolBasedGenerator.ShapedPoolStructurePiece.class, "<init>")
             & WorldgenMixins.unmodified(VoxelShapes.class, VoxelShape.class, ArrayVoxelShape.class,
             SimpleVoxelShape.class, VoxelSet.class, BitSetVoxelSet.class, BooleanBiFunction.class,
             DisjointPairList.class, FractionalDoubleList.class, FractionalPairList.class,

@@ -13,7 +13,8 @@ import java.util.function.Predicate;
 
 final class Registry {
     record Group(String id, String mod, String version, String marker, List<String> mixins,
-                 List<String> cancel, Map<String, String> hashes, String cost, List<String> mixinTargets) {}
+                 List<String> cancel, Map<String, String> hashes, String cost, List<String> mixinTargets,
+                 List<String> startup) {}
     enum State { ON, OFF, SUSPENDED }
     record Status(Group group, State state, String reason) {}
 

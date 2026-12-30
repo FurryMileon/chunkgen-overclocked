@@ -36,7 +36,7 @@ class RegistryTest {
     private static Registry.Group group(String id, String desc) {
         String target = TARGET + desc;
         return new Registry.Group(id, MOD, VERSION, "example.Integrated", List.of(id), List.of("old." + id),
-                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work", List.of("example.Test"));
+                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work", List.of("example.Test"), List.of());
     }
 
     private static Registry registry(String version, byte[] target, boolean integrated, Properties config) {
@@ -83,9 +83,9 @@ class RegistryTest {
     @Test void loadedTargetSuspendsTheWholeGroupAndKeepsOtherReplacements() {
         var registry = new Registry(new Registry.Group[]{
                 new Registry.Group("first", MOD, VERSION, null, List.of("one", "two", "shared"),
-                        List.of("old.first", "old.shared"), Map.of(), null, List.of("example.Loaded", "example.Other")),
+                        List.of("old.first", "old.shared"), Map.of(), null, List.of("example.Loaded", "example.Other"), List.of()),
                 new Registry.Group("second", MOD, VERSION, null, List.of("three", "shared"),
-                        List.of("old.second", "old.shared"), Map.of(), null, List.of("example.Other"))
+                        List.of("old.second", "old.shared"), Map.of(), null, List.of("example.Other"), List.of())
         }, new Registry.Installation() {
             public String version(String mod) { return VERSION; }
             public byte[] read(String name) { return null; }
@@ -100,6 +100,26 @@ class RegistryTest {
         assertTrue(registry.enabled("second"));
         assertEquals(Set.of("three", "shared"), registry.mixins);
         assertEquals(Set.of("old.second", "old.shared"), registry.cancelled);
+    }
+
+    @Test void auditResolvesTargetsBeforeInitializingOnlyActiveGuardOwners() {
+        var first = new Registry.Group("first", MOD, VERSION, null, List.of(), List.of(), Map.of(), null,
+                List.of("Shared", "Broken"), List.of("MustNotInitialize"));
+        var second = new Registry.Group("second", MOD, VERSION, null, List.of(), List.of(), Map.of(), null,
+                List.of("Shared"), List.of("Guard", "Guard"));
+        var disabled = new Registry.Group("disabled", MOD, VERSION, null, List.of(), List.of(), Map.of(), null,
+                List.of("DisabledTarget"), List.of("DisabledGuard"));
+        var calls = new java.util.ArrayList<String>();
+        var failures = new java.util.LinkedHashMap<String, String>();
+        StartupChecks.run(List.of(new Registry.Status(first, ON, null), new Registry.Status(second, ON, null),
+                new Registry.Status(disabled, OFF, "disabled in config")), (name, initialize) -> {
+            calls.add(name + ":" + initialize);
+            if (name.equals("Broken")) throw new ClassNotFoundException(name);
+        }, failures::put);
+
+        assertEquals(List.of("Shared:false", "Broken:false", "Guard:true"), calls);
+        assertEquals(Set.of("first"), failures.keySet());
+        assertTrue(failures.get("first").contains("Broken"));
     }
 
     @Test void userSwitchWinsOverMismatch() {

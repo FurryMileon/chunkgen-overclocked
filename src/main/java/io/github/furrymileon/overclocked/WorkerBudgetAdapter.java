@@ -33,7 +33,6 @@ public final class WorkerBudgetAdapter implements LanguageAdapter {
             }
         } catch (ReflectiveOperationException | LinkageError e) {
             Suspensions.record("c2me.workers", "cannot restore the C2ME default worker setting: " + e);
-            Suspensions.flush();
         } finally {
             System.clearProperty(PROPERTY);
         }
