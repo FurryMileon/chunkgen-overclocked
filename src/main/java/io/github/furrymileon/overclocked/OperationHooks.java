@@ -24,7 +24,6 @@ public final class OperationHooks {
     public @interface Boundary {
         String value();
         boolean lazyResult() default false;
-        boolean local() default false;
     }
 
     public enum Mode { FORWARD, NATIVE, REPLACES }
@@ -86,16 +85,14 @@ public final class OperationHooks {
             }
             Map<String, Plan> result = new HashMap<>();
             Map<String, Set<MethodNode>> coverage = new HashMap<>();
-            Set<String> fullCoverage = new HashSet<>();
             for (var entry : boundaries.entrySet()) {
                 String site = Annotations.getValue(entry.getValue(), "value");
-                if (!Boolean.TRUE.equals(Annotations.getValue(entry.getValue(), "local"))) fullCoverage.add(site);
                 result.merge(site, plans.getOrDefault(entry.getKey(), new Plan(Mode.NATIVE, null)), OperationHooks::stricter);
                 var handlers = covered.get(entry.getKey());
                 if (handlers != null) coverage.computeIfAbsent(site, _ -> new HashSet<>()).addAll(handlers);
             }
             result.replaceAll((site, plan) -> {
-                if (plan.mode() != Mode.FORWARD || !fullCoverage.contains(site)) return plan;
+                if (plan.mode() != Mode.FORWARD) return plan;
                 var handlers = coverage.get(site);
                 for (var m : type.methods) {
                     if (foreign(m) && !handlers.contains(m)

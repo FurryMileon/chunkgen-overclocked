@@ -1,0 +1,24 @@
+[{
+  "id": "chunky.pregeneration",
+  "mod": "chunky",
+  "version": "1.5.123",
+  "cost": "uses Chunky's ordinary generation path",
+  "mixins": ["chunky.GenerationTaskMixin", "chunky.TaskLoaderMixin", "chunky.ServerMixin", "chunky.WorldSaveMixin",
+             "chunky.PlayerArrivalMixin"],
+  "targets": ["org.popcraft.chunky.GenerationTask", "org.popcraft.chunky.platform.FabricWorld",
+              "org.popcraft.chunky.util.TaskLoader", "org.popcraft.chunky.iterator.ChunkIteratorFactory",
+              "org.popcraft.chunky.iterator.StripChunkIterator", "org.popcraft.chunky.mixin.MinecraftServerMixin",
+              "net.minecraft.server.MinecraftServer#tickServer", "net.minecraft.server.MinecraftServer#pollTask",
+              "net.minecraft.server.MinecraftServer#stopServer", "net.minecraft.server.level.ServerLevel#save",
+              "net.minecraft.server.level.ServerChunkCache#getChunkNow", "net.minecraft.server.players.PlayerList#placeNewPlayer",
+              "com.ishland.c2me.rewrites.chunksystem.mixin.MixinServerChunkManager"]
+}, {
+  "id": "chunky.login-yield",
+  "mod": "chunky",
+  "version": "1.5.123",
+  "cost": "Chunky can compete with the initial spawn load",
+  "mixins": ["chunky.SpawnPreparationMixin"],
+  "targets": ["net.minecraft.server.network.config.PrepareSpawnTask#start",
+              "net.minecraft.server.network.config.PrepareSpawnTask#close",
+              "net.minecraft.server.network.config.PrepareSpawnTask#spawnPlayer"]
+}]

@@ -1,0 +1,392 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_8bit_storage : require
+
+// Lattice, climate, zoom and terrain math adapted from minecraft-terrain-cuda.
+// Copyright (c) 2026 bonquifo, MIT (LICENSE.bonquifo).
+layout(local_size_x=128) in;
+layout(push_constant,scalar) uniform Region {
+    int cx,cz,w,h,verify;
+#ifdef LIVE
+    int minY,height,sea,channels,colCount,xs,ys,topStride,topBottom,waterTable,legacy,fluid;
+    int eroded,frozenOcean,deepFrozen,dirt;
+    uvec2 motion,liquid,uncarvable;
+    int tallChannels;
+#endif
+} pc;
+struct Layer { double freq; float amp; int octave; };
+struct Knot { int child,count,coord; float value,loc,der; };
+struct Axis { int cell; float r,a; };
+struct Site { double xs,ys,ox,oy,oz,smear; };
+struct Node { int lo[7],hi[7]; int end,biome; };
+struct Target { int climate[6]; int winner; int64_t distance; };
+layout(scalar,binding=0) readonly buffer Seed {
+#ifdef LIVE
+    dvec4 offsets[4096]; uint8_t perm[4096*256];
+    Layer layers[4096]; ivec2 stacks[256]; ivec3 sites[128]; Site setup[512]; Axis yaxis[97*512];
+#else
+    dvec4 offsets[1024]; uint8_t perm[1024*256];
+    Layer layers[1024]; ivec2 stacks[64]; ivec3 sites[64]; Site setup[512]; Axis yaxis[49*512];
+#endif
+    Knot knots[1024];
+#ifdef LIVE
+    u64vec2 randoms[16];
+#else
+    u64vec2 randoms[8];
+#endif
+    int clay[192]; int64_t zoom;
+    double squares[8192]; float nearSquares[8192];
+#ifdef LIVE
+    float temperature[256]; int frozen[256];
+#else
+    float temperature[128]; int frozen[128];
+#endif
+    float amplitudes[3]; uint8_t simplex[1280];
+#ifdef LIVE
+    uvec2 motionHigh,liquidHigh,uncarvableHigh;
+#endif
+    int siteCount,nodeCount;
+    Node tree[];
+};
+layout(scalar,binding=1) buffer Col { float cols[]; };
+layout(scalar,binding=2) buffer Ax { Axis axes[]; };
+layout(scalar,binding=3) buffer Corners { float values[]; };
+layout(scalar,binding=4) buffer Grid { ivec2 levels[]; };
+layout(scalar,binding=5) buffer Climate { Target targets[]; };
+layout(scalar,binding=6) buffer Quarts { uint8_t quarts[]; };
+layout(scalar,binding=7) buffer Cells { ivec4 cells[]; };
+layout(scalar,binding=8) buffer Blocks { uint8_t blocks[]; };
+layout(scalar,binding=9) buffer Zoomed { uint8_t zoomed[]; };
+layout(scalar,binding=10) buffer Height { int heights[]; };
+layout(scalar,binding=11) buffer Result { uint resultWords[]; };
+layout(scalar,binding=12) buffer Debug { uint debugValues[]; };
+layout(scalar,binding=13) buffer BCol { float bcols[]; };
+#define INT_MIN (-2147483647-1)
+#define INT_MAX 2147483647
+#define COUNT (pc.w*pc.h)
+#define BORDER ((pc.w+2)*(pc.h+2))
+#ifdef LIVE
+layout(scalar,binding=14) buffer Carved { uint8_t carved[]; };
+#define SCATTERED (pc.verify>=2)
+#define NOISE_BATCH (pc.verify==3)
+#define ZOOM_BATCH (pc.verify==4)
+#define PACKED_INPUT (pc.verify>=5)
+#define RECTANGLES (PACKED_INPUT && pc.cx!=0)
+#define BLOCKS_ONLY (pc.verify==5)
+#define TILES (SCATTERED?pc.w:1)
+#define GW (SCATTERED?27:pc.w*4+23)
+#define GH (SCATTERED?19:pc.h*4+15)
+#define XS pc.xs
+#define CW ((SCATTERED?16:pc.w*16)/XS+1)
+#define CH ((SCATTERED?16:pc.h*16)/XS+1)
+#define B (pc.height*256)
+#define Q (pc.height*4)
+#define PREFIX (PACKED_INPUT ? 0 : Q/4)
+#define SECTION_WORDS (BLOCKS_ONLY ? 1088 : 2224)
+#define WORDS (PREFIX+256+pc.height/16*SECTION_WORDS)
+#define ROWS (pc.height/pc.ys+1)
+#define MIN_Y pc.minY
+#define MAX_Y (pc.minY+pc.height-1)
+#define SECTIONS (pc.height/16)
+bool stateFlag(uvec2 low,uvec2 high,int id){
+    return ((packUint2x32(id<64?low:high)>>(id&63))&1ul)!=0ul;
+}
+#define ERODED_BADLANDS pc.eroded
+#define FROZEN_OCEAN pc.frozenOcean
+#define DEEP_FROZEN_OCEAN pc.deepFrozen
+#define SURFACE 0
+#define SURFACE_SECONDARY 1
+#define CLAY_BANDS_OFFSET 2
+#define BADLANDS_SURFACE 3
+#define BADLANDS_PILLAR 4
+#define BADLANDS_PILLAR_ROOF 5
+#define ICEBERG_SURFACE 6
+#define ICEBERG_PILLAR 7
+#define ICEBERG_PILLAR_ROOF 8
+#else
+#define TILES 1
+#define GW (pc.w*4+23)
+#define GH (pc.h*4+15)
+#define XS 4
+#define CW (pc.w*4+1)
+#define CH (pc.h*4+1)
+#define B 98304
+#define Q 1536
+#define WORDS 54016
+#define ROWS 49
+#define MIN_Y (-64)
+#define MAX_Y 319
+#define SECTIONS 24
+#endif
+#define CELL_COUNT 315
+#ifdef LIVE
+bool validBatch(){
+    if(!SCATTERED)return true;
+    if(pc.w<1 || pc.w>384 || pc.h!=1 || debugValues.length()<5*pc.w)return false;
+    if(pc.xs<1 || pc.xs>16 || (pc.xs&(pc.xs-1))!=0 ||
+       pc.ys<1 || (pc.ys&(pc.ys-1))!=0 || ((pc.minY|pc.height)&(pc.ys-1))!=0 ||
+       pc.height<32 || pc.height>384 || (pc.height&31)!=0 || pc.height/pc.ys>=97 ||
+       pc.channels<0 || pc.channels>16 || pc.colCount<0 || pc.colCount>16 ||
+       pc.topStride<=0)return false;
+    return pc.waterTable==0 || (pc.minY==-64 && pc.height==384);
+}
+#endif
+int index(){return int(gl_GlobalInvocationID.x)+int(gl_GlobalInvocationID.y)*65535*128;}
+ivec2 chunk(int i){return ivec2(i%pc.w,i/pc.w);}
+ivec2 origin(int i){
+#ifdef LIVE
+    if(SCATTERED)return ivec2(int(debugValues[3*pc.w+i]),int(debugValues[4*pc.w+i]))<<4;
+#endif
+    return (chunk(i)+ivec2(pc.cx,pc.cz))*16;
+}
+ivec2 tilePoint(int i,int w,int h,int step,ivec2 padding){
+    int z=i/w,x=i%w;
+#ifdef LIVE
+    if(SCATTERED)return origin(z/h)+step*(ivec2(x,z%h)-padding);
+#endif
+    return ivec2(pc.cx,pc.cz)*16+step*(ivec2(x,z)-padding);
+}
+float lp(float t,float a,float b){return a+t*(b-a);}
+float squeeze(float a){float c=clamp(a,-1.0,1.0);return c*0.5-float(double(c*c*c)/24.0lf);}
+int floorDiv(int a,int b){int q=a/b;return q-int(q*b>a);}
+double wrapCoord(double v){
+    uint64_t bits=doubleBitsToUint64(v), mag=bits&0x7ffffffffffffffful;
+    if (mag<0x416ffffffffffffful+(bits>>63)) return v;
+    return v-floor(v/33554432.0lf+0.5lf)*33554432.0lf;
+}
+float smooth5(float x){return x*x*x*(x*(x*6.0-15.0)+10.0);}
+Axis axis(double p,double offset){
+    double v=wrapCoord(p)+offset;
+    int i=int(floor(v));float r=float(v-double(i));
+    return Axis(i,r,smooth5(r));
+}
+int hashAt(int o,int i){return int(perm[o*256+(i&255)]);}
+vec3 grad(int h){return vec3((uvec3(0x46552222u,0x2222550au,0x190a0a55u)>>((h&15)*2))&3u)-vec3(1);}
+float dotG(int h,float x,float y,float z,bool volume){
+    vec3 g=grad(h)*vec3(x,y,z);
+    return volume ? (g.x+g.z)+g.y : (g.x+g.y)+g.z;
+}
+float perlin(int o,Axis x,Axis y,Axis z,bool volume){
+    int a=hashAt(o,x.cell)+y.cell,b=hashAt(o,x.cell+1)+y.cell;
+    int c=hashAt(o,a)+z.cell,d=hashAt(o,b)+z.cell,e=hashAt(o,a+1)+z.cell,f=hashAt(o,b+1)+z.cell;
+    float i=x.r,j=y.r,k=z.r;
+    float v0=lp(x.a,dotG(hashAt(o,c),i,j,k,volume),dotG(hashAt(o,d),i-1,j,k,volume));
+    float v1=lp(x.a,dotG(hashAt(o,e),i,j-1,k,volume),dotG(hashAt(o,f),i-1,j-1,k,volume));
+    float v2=lp(x.a,dotG(hashAt(o,c+1),i,j,k-1,volume),dotG(hashAt(o,d+1),i-1,j,k-1,volume));
+    float v3=lp(x.a,dotG(hashAt(o,e+1),i,j-1,k-1,volume),dotG(hashAt(o,f+1),i-1,j-1,k-1,volume));
+    return lp(z.a,lp(y.a,v0,v1),lp(y.a,v2,v3));
+}
+float noiseStack(int id,dvec3 p,dvec3 scale,bool volume){
+    ivec2 s=stacks[id];float v=0.0;
+    for (int i=0;i<s.y;i++) {
+        Layer l=layers[s.x+i];dvec3 q=p*(scale*l.freq);dvec3 a=offsets[l.octave].xyz;
+        v+=l.amp*perlin(l.octave,axis(q.x,a.x),axis(q.y,a.y),axis(q.z,a.z),volume);
+    }
+    return v;
+}
+float volumeNoise(int id,ivec3 p,double xs,double ys){return noiseStack(id,dvec3(p),dvec3(xs,ys,xs),true);}
+float pointNoise(int id,dvec3 p){return noiseStack(id,p,dvec3(1.0lf),false);}
+float axisNoise(int id,int u,int row){
+    ivec3 s=sites[id];float v=0.0;
+    int w=CW,z=u/w,base=0;
+#ifdef LIVE
+    if(SCATTERED){
+        int h=CH;
+        base=(z/h)*(w+h);
+        z%=h;
+    }
+#endif
+    int a=(base+u%w)*siteCount+s.z,b=row*siteCount+s.z,c=(base+w+z)*siteCount+s.z;
+    for(int i=0;i<s.y;i++) {
+        Layer l=layers[s.x+i];
+        v+=l.amp*perlin(l.octave,axes[a+i],yaxis[b+i],axes[c+i],true);
+    }
+    return v;
+}
+float blendNoise(int a,int b,int c,int u,int row){
+    float f=clamp(axisNoise(a,u,row)+0.5,0.0,1.0);
+    float lo=f==1.0?0.0:axisNoise(b,u,row),hi=f==0.0?0.0:axisNoise(c,u,row);
+    return f==0.0?lo:f==1.0?hi:lp(f,lo,hi);
+}
+#ifdef LIVE
+#include "signatures.glsl"
+float splineValue(int first,int count,int coord,float a,float b,float c,float d){
+    return eval4(first,count,coord,vec4(a,b,c,d));
+}
+float pointSample(int id,double x,double y,double z){return pointNoise(id,dvec3(x,y,z));}
+float volumeSample(int id,int x,int y,int z,double xs,double ys){return volumeNoise(id,ivec3(x,y,z),xs,ys);}
+float densitySqrt(float a){return float(sqrt(double(a)));}
+#include "end.glsl"
+#include "legacy.glsl"
+#else
+#include "graph.glsl"
+#endif
+float weighted(float t,float a,float b){return (1.0-t)*a+t*b;}
+float interp(int u,int ch,int yy,int x,int z){
+#ifdef LIVE
+    int stepY=1+((pc.tallChannels>>ch)&1),stride=pc.ys*stepY;
+    int k=(u*pc.channels+ch)*ROWS+(yy/stride)*stepY,s=ROWS*pc.channels,t=s*CW;
+    float a=float(x&(pc.xs-1))/float(pc.xs),b=float(z&(pc.xs-1))/float(pc.xs);
+#else
+    int k=(u*8+ch)*49+(yy>>3),s=49*8, t=s*CW;
+    float a=float(x&3)*0.25,b=float(z&3)*0.25;
+#endif
+    float low=weighted(b,weighted(a,values[k],values[k+s]),weighted(a,values[k+t],values[k+t+s]));
+#ifdef LIVE
+    k+=stepY;
+#else
+    k++;
+#endif
+    float high=weighted(b,weighted(a,values[k],values[k+s]),weighted(a,values[k+t],values[k+t+s]));
+#ifdef LIVE
+    return low+((high-low)/float(stride))*float(yy&(stride-1));
+#else
+    return low+((high-low)*0.125)*float(yy&7);
+#endif
+}
+int column(int ci,int x,int z){
+#ifdef LIVE
+    ivec2 c=ivec2(x,z)&15;
+    if(SCATTERED){
+        c/=pc.xs;
+        return (ci*CH+c.y)*CW+c.x;
+    }
+    c=(16*chunk(ci)+c)/pc.xs;
+#else
+    ivec2 c=4*chunk(ci)+ivec2((x&15)>>2,(z&15)>>2);
+#endif
+    return c.x+c.y*CW;
+}
+int gridWidth(int ci){
+#ifdef LIVE
+    if(RECTANGLES)return int(debugValues[6*COUNT+2*ci+1]);
+#endif
+    return GW;
+}
+int gridIndex(int ci,ivec2 g,int w){
+#ifdef LIVE
+    if(RECTANGLES)return int(debugValues[6*COUNT+2*ci])+g.y*w+g.x;
+    if(SCATTERED)return (ci*GH+g.y)*w+g.x;
+#endif
+    g+=chunk(ci)*4;
+    return g.y*w+g.x;
+}
+int gridLevel(int base,int w,ivec2 local){
+    ivec2 levelsAt=levels[base+local.y*w+local.x];
+    return all(lessThanEqual(abs(local-1),ivec2(5)))?levelsAt.x:levelsAt.y;
+}
+uint64_t rot(uint64_t v,int b){return (v<<b)|(v>>(64-b));}
+u64vec2 atPos(int id,int x,int y,int z){
+    uint64_t s=uint64_t(int64_t(int(uint(x)*3129871u)))^(uint64_t(int64_t(z))*116129781ul)^uint64_t(int64_t(y));
+    s=s*s*42317861ul+s*11ul;
+    u64vec2 r=randoms[id];r.x^=uint64_t(int64_t(s)>>16);
+    return (r.x|r.y)==0ul ? u64vec2(0x9e3779b97f4a7c15ul,0x6a09e667f3bcc909ul) : r;
+}
+uint64_t draw(inout u64vec2 r){
+    uint64_t v=rot(r.x+r.y,17)+r.x;
+    r.y^=r.x;r.x=rot(r.x,49)^r.y^(r.y<<21);r.y=rot(r.y,28);return v;
+}
+int bounded(inout u64vec2 r,uint b){
+    uint64_t m;
+    do m=uint64_t(uint(draw(r)))*b; while(uint(m)<(0u-b)%b);
+    return int(m>>32);
+}
+float randf(inout u64vec2 r){return float(uint(draw(r)>>40))*(1.0/16777216.0);}
+double randd(inout u64vec2 r){return double(draw(r)>>11)*(1.0lf/9007199254740992.0lf);}
+#ifdef GRID
+int findTop(int x,int z,float samples[4]){
+    float a[3];for(int j=0;j<3;j++)a[j]=samples[j+1];
+#ifdef LIVE
+    for(int y=int(floor(samples[0]/float(pc.topStride)))*pc.topStride;y>pc.topBottom;y-=pc.topStride){
+#else
+    for(int y=int(floor(samples[0]*0.125))*8;y>-64;y-=8){
+#endif
+        float q[1];probeDensity(x,y,z,a,q);
+        if(q[0]>0.0)return y;
+    }
+#ifdef LIVE
+    return pc.topBottom;
+#else
+    return -64;
+#endif
+}
+#endif
+#if defined(BIOME_COLUMNS) || defined(SEARCH) || defined(CHAIN) || defined(ZOOM)
+#include "biomes.glsl"
+#elif defined(CELLS) || defined(FILL)
+#include "aquifer.glsl"
+#elif defined(MATERIAL)
+#include "surface.glsl"
+#elif defined(PACK) || defined(HEIGHTS)
+#include "pack.glsl"
+#else
+void main(){
+#ifdef LIVE
+    if(!validBatch())return;
+#endif
+    int i=index();
+#ifdef AXES
+    int w=CW,span=w+CH,n=siteCount;
+    if(n<=0 || n>512 || i>=TILES*span*n)return;
+    int v=i/n;Site s=setup[i%n];
+    ivec2 p=ivec2(pc.cx,pc.cz)*16;
+#ifdef LIVE
+    if(SCATTERED){p=origin(v/span);v%=span;}
+#endif
+    int pos=v<w ? p.x+XS*v : p.y+XS*(v-w);
+    axes[i]=axis(double(pos)*s.xs,v<w?s.ox:s.oz);
+#elif defined(COLUMNS)
+    int w=CW,h=CH;
+    if(i>=TILES*w*h)return;
+    ivec2 p=tilePoint(i,w,h,XS,ivec2(0));
+#ifdef LIVE
+    float a[16];columns(p.x,0,p.y,a);
+    for(int j=0;j<pc.colCount;j++)cols[i*pc.colCount+j]=a[j];
+#else
+    float a[4];columns(p.x,0,p.y,a);
+    for(int j=0;j<4;j++)cols[i*4+j]=a[j];
+#endif
+#elif defined(CORNERS)
+    int w=CW,h=CH,rows=ROWS;
+    if(i>=TILES*w*h*rows)return;
+    int u=i/rows,row=i%rows;
+    ivec2 p=tilePoint(u,w,h,XS,ivec2(0));
+#ifdef LIVE
+    float a[16],v[16];for(int j=0;j<pc.colCount;j++)a[j]=cols[u*pc.colCount+j];
+    corners(p.x,MIN_Y+pc.ys*row,p.y,u,row,a,v);
+    for(int j=0;j<pc.channels;j++)values[(u*pc.channels+j)*rows+row]=v[j];
+#else
+    float a[4],v[8];for(int j=0;j<4;j++)a[j]=cols[u*4+j];
+    corners(p.x,MIN_Y+8*row,p.y,u,row,a,v);
+    for(int j=0;j<8;j++)values[(u*8+j)*rows+row]=v[j];
+#endif
+#elif defined(GRID)
+    ivec2 p;
+#ifdef LIVE
+    if(RECTANGLES){
+        int desc=8*COUNT+4*(i/128);
+        int w=int(debugValues[desc+2])&65535,h=int(debugValues[desc+2])>>16;
+        int j=int(debugValues[desc+3])+(i&127);
+        if(j>=w*h)return;
+        p=ivec2(debugValues[desc],debugValues[desc+1])*16+4*(ivec2(j%w,j/w)-ivec2(16,8));
+    }else
+#endif
+    {
+        int w=GW,h=GH;
+        if(i>=TILES*w*h)return;
+        p=tilePoint(i,w,h,4,ivec2(16,8));
+    }
+    float v[4],q[4];volumeUpper(p.x,0,p.y,v);pointUpper(p.x,0,p.y,q);
+    int volume=findTop(p.x,p.y,v);
+    bool same=v[0]==q[0] && v[1]==q[1] && v[2]==q[2] && v[3]==q[3];
+    levels[i]=ivec2(volume,same?volume:findTop(p.x,p.y,q));
+#elif defined(SKIP)
+    if(i>=COUNT)return;
+    int w=gridWidth(i),base=gridIndex(i,ivec2(12,4),w),m=INT_MIN;
+    for(int k=0;k<121;k++)m=max(m,levels[base+(k/11)*w+k%11].x);
+    heights[COUNT*256+i]=(floorDiv(m+20,12)+1)*12+10;
+#endif
+}
+#endif

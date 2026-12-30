@@ -44,7 +44,7 @@ class OperationHooksTest {
         assertEquals(REPLACES, OperationHooks.classify(method(fixture(Competing.class), "swap"), false));
     }
 
-    static ClassNode fixture(Class<?> type) throws IOException {
+    private static ClassNode fixture(Class<?> type) throws IOException {
         var node = new ClassNode();
         try (var bytes = type.getResourceAsStream('/' + type.getName().replace('.', '/') + ".class")) {
             new ClassReader(bytes).accept(node, 0);

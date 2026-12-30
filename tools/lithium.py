@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parents[1]
 rig_path = os.getenv('C2ME_RIG')
 if not rig_path:
     sys.exit('Set C2ME_RIG to the C2ME test rig directory.')
-rig = Path(rig_path).resolve()
+rig = Path(rig_path)
 src = rig / 'w/series2/tests/world-diff/rig'
 os.environ['LABROOT'] = 'repro'
 sys.path[:0] = [str(rig / 'light32/judge'), str(src)]

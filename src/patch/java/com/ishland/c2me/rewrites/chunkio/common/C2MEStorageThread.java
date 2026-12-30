@@ -28,6 +28,7 @@ import com.ishland.c2me.base.mixin.access.IRegionBasedStorage;
 import com.ishland.c2me.base.mixin.access.IRegionFile;
 import io.netty.util.internal.PlatformDependent;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2LongLinkedOpenHashMap;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtSizeTracker;
@@ -45,6 +46,7 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.ClosedChannelException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Queue;
@@ -84,6 +86,7 @@ public class C2MEStorageThread extends Thread {
         }
     };
     private int writesInFlight;
+    private final Reference2LongLinkedOpenHashMap<RegionFile> dirty = new Reference2LongLinkedOpenHashMap<>();
     private final Object sync = new Object();
 
     public C2MEStorageThread(StorageKey arg, Path path, boolean dsync, LongFunction<Executor> backgroundExecutorSupplier) {
@@ -117,6 +120,8 @@ public class C2MEStorageThread extends Thread {
                     }
                     this.closeFuture.complete(null);
                     break;
+                } else if (syncColdRegion()) {
+                    continue;
                 } else {
                     synchronized (sync) {
                         if (this.taskSize.get() != 0 || this.closing.get()) continue main_loop;
@@ -129,6 +134,24 @@ public class C2MEStorageThread extends Thread {
             }
         }
         LOGGER.info("Storage thread {} stopped", this);
+    }
+
+    // Keep all I/O on the storage owner. Give queued work priority and keep recently
+    // modified regions hot. An explicit flush still forces every file as usual.
+    private boolean syncColdRegion() {
+        if (dirty.size() <= 8) return false;
+        RegionFile file = dirty.firstKey();
+        if (System.nanoTime() - dirty.getLong(file) < 500_000_000L) return false;
+        dirty.removeFirstLong();
+        try {
+            file.sync();
+        } catch (IOException failure) {
+            // Reads can evict and close a region. Do report asynchronous close or interruption.
+            if (failure.getClass() != ClosedChannelException.class) {
+                LOGGER.error("Error syncing region {}", file.getPath(), failure);
+            }
+        }
+        return true;
     }
 
     private boolean pollTasks() {
@@ -216,7 +239,10 @@ public class C2MEStorageThread extends Thread {
                 if (writesInFlight == 0) break;
                 Thread.onSpinWait();
             }
-            if (sync) this.storage.sync();
+            if (sync) {
+                this.storage.sync();
+                dirty.clear();
+            }
         } catch (Throwable t) {
             LOGGER.error("Error flushing storage", t);
         }
@@ -369,6 +395,8 @@ public class C2MEStorageThread extends Thread {
             ChunkPos chunkPos = ChunkPos.fromLong(pos);
             RegionFile regionFile = ((IRegionBasedStorage) this.storage).invokeGetRegionFile(chunkPos, true);
             ((IRegionFile) regionFile).invokeWriteChunk(chunkPos, record);
+            dirty.putAndMoveToLast(regionFile, System.nanoTime());
+            if (dirty.size() > 32) dirty.removeFirstLong();
         } catch (IOException e) {
             SneakyThrow.sneaky(e);
         }

@@ -45,7 +45,7 @@ def run(rig, out, mode, jars):
                     '-d', classes, HERE / 'LightProbe.java', HERE / 'LightHook.java'], check=True)
     probe = mod(classes, 'lighttest', 'lighttest.mixin', ['LightHook', 'UnloadHook'], ['lighttest/*.class', 'lighttest/mixin/*.class'])
     config = dict(classpath=CP, mods=[probe, *jars], cpus=3, workers=2, heap=3072, native=True, seed=20261212)
-    with tempfile.TemporaryDirectory(prefix='lux-check-', dir='/tmp') as temp, contextlib.chdir(temp):
+    with tempfile.TemporaryDirectory(prefix='lux-check-') as temp, contextlib.chdir(temp):
         server = Server('normal', config, out)
         with server.timeline:
             try:

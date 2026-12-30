@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Properties;
 
@@ -32,6 +33,30 @@ public final class Overclocked {
         return registry().enabled(id);
     }
 
+    public static boolean reviewedClass(String name, String digest) {
+        try (var stream = Overclocked.class.getResourceAsStream("/" + name.replace('.', '/') + ".class")) {
+            return stream != null && digest.equals(Fingerprint.digest(stream.readAllBytes(), name));
+        } catch (IOException unavailable) {
+            return false;
+        }
+    }
+
+    public static boolean gpuCheck() {
+        return registry().gpuCheck;
+    }
+
+    public static boolean gpuWithPlayers() {
+        return registry().enabled("gpu.chunky-players");
+    }
+
+    public static String gpuMode() {
+        return registry().gpuMode.option;
+    }
+
+    public static int gpuVendor() {
+        return registry().gpuVendor;
+    }
+
     static boolean enableWorkers() {
         var inputs = inputs();
         for (var group : inputs.groups) {
@@ -46,6 +71,15 @@ public final class Overclocked {
         var inputs = inputs();
         startup = null;
         var registry = new Registry(inputs.groups, inputs.installation, inputs.switches);
+        var reported = new HashSet<String>();
+        for (var status : registry.statuses()) {
+            String mod = status.group().mod();
+            String reason = status.reason();
+            if (status.state() == Registry.State.OFF && Registry.optionalExternal(mod)
+                    && reason != null && reason.startsWith(Registry.VERSION_MISMATCH) && reported.add(mod)) {
+                LOG.info("Using {} without Overclocked integration: {}", mod, reason);
+            }
+        }
         Suspensions.queue(registry.statuses());
         return registry;
     }
@@ -98,8 +132,14 @@ public final class Overclocked {
             if (Files.exists(path)) {
                 try (var reader = Files.newBufferedReader(path)) { config.load(reader); }
             } else {
-                StringBuilder defaults = new StringBuilder("# Set a group to false to turn it off. Restart after editing.\n");
-                for (var group : groups) defaults.append(group.id()).append("=true\n");
+                StringBuilder defaults = new StringBuilder("# Set a group to true or false. Restart after editing.\n");
+                for (var group : groups) {
+                    if (!group.id().startsWith("gpu.")) {
+                        defaults.append(group.id()).append('=').append(group.defaultSwitch()).append('\n');
+                    }
+                }
+                defaults.append("\n# Vulkan terrain during Chunky pregeneration: off, empty-server or with-players.\n");
+                defaults.append(Registry.GPU_TERRAIN).append("=off\n");
                 Files.createDirectories(path.getParent());
                 Files.writeString(path, defaults);
             }

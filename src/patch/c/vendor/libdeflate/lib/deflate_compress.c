@@ -4182,8 +4182,10 @@ c2me_init_level5(struct libdeflate_compressor *c)
 	c->compression_level = 5;
 	c->max_passthrough_size = 55 - (5 * 4);
 	c->impl = deflate_compress_lazy;
-	c->max_search_depth = 10;
-	c->nice_match_length = 24;
+	/* Section data has many short repeats. Keep lazy lookahead but bound
+	 * the two chain walks to four and two candidates respectively. */
+	c->max_search_depth = 4;
+	c->nice_match_length = 16;
 	deflate_init_static_codes(c);
 }
 

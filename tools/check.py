@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 rig_path = os.getenv('C2ME_RIG')
 if not rig_path:
     sys.exit('Set C2ME_RIG to the C2ME test rig directory.')
-RIG = Path(rig_path).resolve()
+RIG = Path(rig_path)
 sys.path.insert(0, str(RIG / 'repro/lab'))
 import race
 from endcheck import EndCheck
@@ -90,7 +90,7 @@ def main():
     parser.add_argument('--alter', action='store_true')
     parser.add_argument('--integrated', action='store_true')
     parser.add_argument('--baseline', action='store_true')
-    parser.add_argument('--mod-jar', type=Path, default=ROOT / 'build/libs/chunkgen-overclocked-1.1.1.jar')
+    parser.add_argument('--mod-jar', type=Path, default=ROOT / 'build/libs/chunkgen-overclocked-1.2.0.jar')
     args = parser.parse_args(['--mc', '26.4.1', '--classpath', (RIG / 'cp-26.4.1').read_text().strip(),
                               '--eula', str(RIG / 'eula.txt'), '--workers', '2', '--cpus', '3', '--heap', '3072',
                               '--width', '3', '--edge', '5', '--warmup', '1', '--count', '3', '--seed', '20261212',

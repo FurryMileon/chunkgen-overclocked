@@ -1,9 +1,11 @@
 package io.github.furrymileon.overclocked.calls;
 
+import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeResolver;
@@ -22,6 +24,7 @@ public final class GenerationCalls {
     private static final ScopedValue<GenerationCalls> CURRENT = ScopedValue.newInstance();
     private final Thread owner = Thread.currentThread();
     private Column[] columns;
+    private int columnVictims;
 
     private record Column(ChunkGenerator generator, LevelHeightAccessor bounds, RandomState random, Object settings,
                           Heightmap.Types type, int x, int z, int height) {}
@@ -79,12 +82,19 @@ public final class GenerationCalls {
             return generator.getFirstFreeHeight(x, z, type, bounds, random);
         var settings = noise.generatorSettings().value();
         if (scope.columns == null) scope.columns = new Column[64];
-        int slot = (31 * x + z) & 63;
-        var old = scope.columns[slot];
-        if (old != null && old.x == x && old.z == z && old.type == type && old.generator == generator
-                && old.settings == settings && old.random == random && old.bounds == bounds) return old.height;
+        int first = ((int) HashCommon.murmurHash3(ChunkPos.pack(x, z)) & 15) << 2;
+        for (int slot = first; slot < first + 4; slot++) {
+            var old = scope.columns[slot];
+            if (old == null) break;
+            if (old.x == x && old.z == z && old.type == type && old.generator == generator
+                    && old.settings == settings && old.random == random && old.bounds == bounds) return old.height;
+        }
         int height = generator.getFirstFreeHeight(x, z, type, bounds, random);
-        scope.columns[slot] = new Column(generator, bounds, random, settings, type, x, z, height);
+        // The sixteen two-bit FIFO cursors fit in one word; a hit modifies no state.
+        int shift = first >>> 1;
+        int victim = (scope.columnVictims >>> shift) & 3;
+        scope.columns[first + victim] = new Column(generator, bounds, random, settings, type, x, z, height);
+        scope.columnVictims = (scope.columnVictims & ~(3 << shift)) | (((victim + 1) & 3) << shift);
         return height;
     }
 

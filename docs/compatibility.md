@@ -2,6 +2,8 @@
 
 Use Fabric for Minecraft 26.4.1 with Java 25 and C2ME .175. ScalableLux .11 is optional. The native helpers build for x86-64 Linux and Windows. Other platforms can run the Java code.
 
+With newer C2ME builds, the storage and scheduler shortcuts, worker override, Chunky integration and Vulkan stay off. Other C2ME groups still need matching bytecode. The server logs how many optimizations are on; `/chunkgen status` lists them.
+
 `/chunkgen status` lists active, disabled and suspended groups. Placement and climate stay active with foreign hooks whose original order, arguments and return handling can be preserved; the command names those mods. Unproven changes still disable the affected shortcuts. You can also set a group to `false` in `config/chunkgen_overclocked.properties` and restart.
 
 ## World generation
@@ -9,24 +11,28 @@ Use Fabric for Minecraft 26.4.1 with Java 25 and C2ME .175. ScalableLux .11 is o
 - C2ME's `useDensityFunctionCompiler` setting controls generated density loops. `default` leaves small graphs alone, `true` requests compilation in every dimension and `false` turns it off.
 - TerraBlender uses separate region caches for each worker. Lithostitched can reuse a sampled density volume within one chunk. Repurposed Structures gets a separate processor list for each template placement.
 - Lithium keeps its block counts and random-tick index. ScalableLux inherits sky light across omitted air sections on reload.
+- `gpu.terrain=empty-server` opts into Vulkan terrain during eligible pregeneration with no players connected. `with-players` also allows Chunky work outside the players' view and its surrounding generation area. The default is `off`; existing `true` settings mean `empty-server`. `/chunkgen status` shows the setting, selected adapter, GPU work and CPU fallback. Measured load from a recognized game on the same NVIDIA card reduces batch size and concurrent work. Late shared-card batches, unsupported generators and device loss send work back to the CPU.
+- Chunky 1.5.123 can use faster pregeneration, and it yields while a player loads their spawn. Unsupported versions use Chunky's regular generation.
+- With Distant Horizons 3.5.0 and Chunky 1.5.123, `dh.backlog` records new Chunky tickets in the dimension's `data/chunkgen-dh.wal` before loading them. Chunky can finish while LODs are pending. Leave the server running without players to finish them; `/chunkgen status` shows progress. The backlog survives a restart and picks up the latest saved blocks, including edits made after a pause or cancel. Keep the journal with its world until it disappears. An unsupported DH version leaves it untouched.
+- Other ways of generating chunks can still overload DH's queue. If DH reports dropped updates, slow down the producer. For distant generation that saves Minecraft chunks, use DH's `INTERNAL_SERVER` mode. `FEATURES` does not save them.
 - WorldWeaver 26.401.4 keeps its structure shaping and surface rules with the terrain optimizations enabled. Its jigsaw hooks receive real shape objects for the two shape operations they inspect; other structure shortcuts stay enabled. Wrappers that forward the same arguments without needing those objects can wrap the shortcut directly. BetterEnd 26.401.4 saves pillar heights one write at a time when `betterend.world-state` is enabled.
 - A foreign precipitation rule still runs at each position in the snow-and-freeze feature. The snow scan stays enabled; the whole-chunk skip only applies to unmodified precipitation.
 - Region reads and biome palettes use holder identity, so changes to a holder's `equals` or `hashCode` alone do not disable those shortcuts. Checks still reject changes to the holder methods the shortcuts rely on.
-- Decoration keeps seed adjustments and entry and exit hooks around feature placement. The scheduler keeps hooks on calls outside the optimized holder lookup. If a mod replaces the computation being optimized, that shortcut stays off.
-- Hooks that only change palette packet encoding do not disable disk packing. Changes to resizing or the palette data read by the shortcut still use the original path.
 - With a foreign holder lookup, the scheduler reuses a neighborhood only when both generation stages have all of its holders pinned. Map lookups that are needed still take the original path.
 - When a mod changes a terrain height or base-column query, `c2me.mod-calls` calls the original method every time rather than caching its result. The status lists the mod. Block, biome and shape shortcuts stay available.
 
 ## Known problems
 
-Some Fabrolia versions can warn that FastUtil's `Object2LongOpenHashMap` loaded too early, even without Chunkgen Overclocked. The 142-mod pack can also log out-of-range reads near a Terralith village.
+The 142-jar test pack started and saved, but Fabrolia logged that FastUtil's `Object2LongOpenHashMap` had already loaded. This also happened without Chunkgen Overclocked. Longer runs logged out-of-range reads near a Terralith village on both builds. One run reported a closed Distant Horizons database during shutdown.
 
 ## Building and checking
 
-Run `./gradlew build` with Java 25, CMake, Clang, LLVM and lld. `tools/parity.sh OUTPUT` compares terrain, features, lighting and reloads. Set `C2ME_RIG` to the C2ME test rig directory with an accepted Minecraft EULA. Set `LANE` only if you want to use a launcher that takes a profile name followed by the command. Give each check a fresh output directory.
+Run `./gradlew build` with Java 25, CMake, Clang, LLVM and lld. The server comparisons in `tools/` need the separate C2ME test rig and an accepted Minecraft EULA. Set `C2ME_RIG` and `PACKS` for your setup. Set `LANE` if you use a command to allocate benchmark slots. `tools/parity.sh OUTPUT` compares terrain, features, lighting and reloads. Give each run a new output directory.
 
-Use `tools/first-start.py OUTPUT --server FABRIC_SERVER --jar RELEASE_JAR` to generate and save 289 chunks and check them after a restart. Set `PACKS` for the world generation and large packs, and `OWNER_MODS` for the server mod directory, or select a setup with `--case`. Use `--existing-world WORLD` with the owner case to start from a copy of a saved world.
+Before releasing, set `PACKS` and `OWNER_MODS`, then run `tools/first-start.py OUTPUT --server FABRIC_SERVER --jar RELEASE_JAR`. Each setup starts with no config directory, generates and saves 289 chunks, and verifies saved data and group status on restart. Pass `--existing-world WORLD` to start the owner case from a copy of that world. Keep server mods' optional service ports free while the matrix runs.
 
-Mod conflicts are checked at startup. A check that needs live world data can still update `/chunkgen status` or log a warning during play.
+To run `tools/terrain-prototype/prepare.py`, set `MINECRAFT_SERVER_JAR` to the Minecraft 26.4.1 server jar.
+
+After server bootstrap, the startup audit resolves every enabled group's mixin targets without initializing them, then initializes the guard owners listed in `overclocked-groups.json`. On the tested C2ME build, startup reports suspended groups together. Checks that need live world data can still update `/chunkgen status` and log a warning in play.
 
 For a pack comparison run `tools/check.py --ordered --density --lux --pack-dir "$PACKS/worldgen/mods" --heap 6144 --out OUTPUT` with and without `--baseline`. Compare `features.tsv`, `checksums.tsv`, `complete.tsv` and `density.bin` under `world-1`. A separate `--draws` run records feature random bits in the first chunk. The trace changes the random source method, so the carver shortcut switches off for that run.

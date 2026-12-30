@@ -44,7 +44,19 @@ public final class Suspensions {
         StartupChecks.run(Overclocked.registry().statuses(), (name, initialize) -> Class.forName(name, initialize, loader),
                 Suspensions::record);
         synchronized (Suspensions.class) {
-            flush();
+            var registry = Overclocked.registry();
+            if (registry.newerC2me == null) {
+                flush();
+            } else {
+                int on = 0, total = 0;
+                for (var initial : registry.statuses()) {
+                    if (status(initial).state() == Registry.State.ON) on++;
+                    total++;
+                }
+                pending = 0;
+                LoggerFactory.getLogger("Chunkgen Overclocked").info("C2ME {}: tested with .175, {} of {} optimizations on",
+                        registry.newerC2me, on, total);
+            }
             started = true;
         }
     }
@@ -86,6 +98,10 @@ public final class Suspensions {
         for (var status : statuses) {
             if (status.state() != Registry.State.SUSPENDED) continue;
             var group = status.group();
+            if (group.id().equals("chunky.pregeneration")) {
+                LoggerFactory.getLogger("Chunkgen Overclocked").info("Using Chunky's own pregeneration: {}", status.reason());
+                continue;
+            }
             report.append("\n  ").append(group.id()).append(" (").append(group.mod()).append("): ")
                     .append(status.reason()).append(". Cost: ")
                     .append(group.cost() == null ? "not isolated" : group.cost());

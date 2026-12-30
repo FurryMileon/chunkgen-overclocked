@@ -55,8 +55,7 @@ public final class PalettePacking {
             name -> name.equals(LITHIUM) || (name.equals(FABROLIA) && READ_LOCK != null),
             PalettedContainer.class, "serialize")
             & WorldgenMixins.unmodified(PalettedContainer.class, "repack", "lock", "unlock")
-            & WorldgenMixins.unmodified(PalettedContainer.Data.class, "storage", "palette")
-            & WorldgenMixins.unmodified(PaletteProvider.class, EmptyPaletteStorage.class,
+            & WorldgenMixins.unmodified(PalettedContainer.Data.class, PaletteProvider.class, EmptyPaletteStorage.class,
             PackedIntegerArray.class, ArrayPalette.class, BiMapPalette.class, Int2ObjectBiMap.class,
             SingularPalette.class, PaletteStorage.class, Palette.class);
 

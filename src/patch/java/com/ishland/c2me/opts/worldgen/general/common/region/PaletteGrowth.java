@@ -33,8 +33,7 @@ import net.minecraft.world.chunk.PalettedContainer;
 
 public final class PaletteGrowth {
     private static final boolean PLAIN = WorldgenMixins.unmodified(PalettedContainer.class, "onResize", "getCompatibleData")
-            & WorldgenMixins.unmodified(PalettedContainer.Data.class, "storage", "palette", "importFrom")
-            & WorldgenMixins.unmodified(ArrayPalette.class, BiMapPalette.class,
+            & WorldgenMixins.unmodified(PalettedContainer.Data.class, ArrayPalette.class, BiMapPalette.class,
             Int2ObjectBiMap.class, PackedIntegerArray.class, Palette.class, PaletteStorage.class, PaletteResizeListener.class);
 
     private PaletteGrowth() {}

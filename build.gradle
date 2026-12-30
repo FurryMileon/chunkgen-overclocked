@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'io.github.furrymileon'
-version = '1.1.1'
+version = '1.2.0'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def pin = { name, url, sha256 ->
@@ -24,6 +24,10 @@ def c2me = pin('c2me', 'https://cdn.modrinth.com/data/VSNURh3q/versions/vzQuYLE3
         '89047f9e60d644fcfd168f36babedebb60a7a79fb1137efcdea2eaeae79613d4')
 def lux = pin('scalablelux', 'https://cdn.modrinth.com/data/Ps1zyz6x/versions/L9ECf5wf/ScalableLux-fabric-mc26.4.1-0.3.0-alpha.0.11-all.jar',
         'c3540b0b05c392dd020c1f0608c40616b67ecc244f35b1585f91252d29d2c96c')
+def dh = pin('distanthorizons', 'https://cdn.modrinth.com/data/uCdwusMi/versions/uKIztHql/DistantHorizons-3.5.0-26.4.1-fabric-neoforge.jar',
+        '7f98ac7963168223fc58bb4cc70eab54f6eb66a0e36380690d73073fefaf34bf')
+def chunky = pin('chunky', 'https://cdn.modrinth.com/data/fALzjamp/versions/bxJB76HB/Chunky-Fabric-1.5.123.jar',
+        'f12775feb3c408640d9c603f0d3d1e65ba498bc18c9fcdfc3573982edbdd5f7d')
 def compilerAccess = file('.deps/compile.accesswidener')
 def baseModule = zipTree(c2me).matching { include 'META-INF/jars/*-base-*.jar' }.singleFile
 def baseAccess = zipTree(baseModule).matching { include 'c2me-base.accesswidener' }.singleFile
@@ -39,7 +43,7 @@ def modules = tasks.register('extractModules', Sync) {
 dependencies {
     minecraft 'com.mojang:minecraft:26.4.1'
     implementation 'net.fabricmc:fabric-loader:0.20.1'
-    compileOnly files(lux, c2me)
+    compileOnly files(lux, c2me, dh, chunky)
     compileOnly files(fileTree('build/official/META-INF/jars') { include '*.jar' }).builtBy(modules)
     testImplementation platform('org.junit:junit-bom:5.11.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -63,23 +67,35 @@ def registry = tasks.register('compileGroups', JavaExec) {
     def server = new File(game, 'minecraft-extracted_server.jar')
     def client = new File(game, 'minecraft-client.jar')
     def patches = file('build/patches.jar')
-    inputs.files(fileTree(groups), sourceSets.main.output.classesDirs, server, client, patches)
+    inputs.files(fileTree(groups), sourceSets.main.output.classesDirs, c2me, lux, chunky, server, client, patches)
     dependsOn 'mapPatches'
     outputs.dir(output)
     doFirst { project.delete(output) }
     args groups, output, patches, server, client
 }
+def terrainShaders = tasks.register('terrainShaders', Exec) {
+    def source = file('tools/terrain-prototype')
+    inputs.files(fileTree(source) { include '*.comp', '*.glsl', 'library.py' })
+    def output = file('build/terrain-shaders/gpu')
+    outputs.dir(output)
+    commandLine 'python3', '-B', new File(source, 'library.py'), output
+}
 processResources {
     from(registry)
+    from(terrainShaders) { into 'gpu' }
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 jar {
     from('LICENSE', 'NOTICE')
+    from('tools/terrain-prototype/LICENSE.bonquifo') { into 'META-INF/licenses' }
     from('src/patch/c/vendor/libdeflate/COPYING') {
         into 'META-INF/licenses'
         rename { 'libdeflate.txt' }
     }
 }
-test { useJUnitPlatform() }
+test {
+    useJUnitPlatform()
+    workingDir = temporaryDir
+}
 
 apply from: 'gradle/patches.gradle'

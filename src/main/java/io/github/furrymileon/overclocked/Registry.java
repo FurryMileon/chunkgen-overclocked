@@ -12,10 +12,34 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 final class Registry {
+    static final String GPU_TERRAIN = "gpu.terrain";
+    static final String GPU_CHECK = GPU_TERRAIN + ".check";
+    static final String GPU_VENDOR = GPU_TERRAIN + ".vendor";
+    static final String VERSION_MISMATCH = "found ";
+    static final String TESTED_C2ME = "0.4.2-alpha.0.175+26.4.1";
+    private static final Set<String> PINNED = Set.of("c2me.storage", "c2me.autosave",
+            "c2me.scheduler", "c2me.workers", GPU_TERRAIN, "gpu.chunky-players", "chunky.pregeneration");
+
     record Group(String id, String mod, String version, String marker, List<String> mixins,
                  List<String> cancel, Map<String, String> hashes, String cost, List<String> mixinTargets,
-                 List<String> startup) {}
+                 List<String> startup, boolean optIn) {
+        String defaultSwitch() { return optIn ? "false" : "true"; }
+    }
     enum State { ON, OFF, SUSPENDED }
+    enum GpuMode {
+        OFF("off"), EMPTY_SERVER("empty-server"), WITH_PLAYERS("with-players");
+        final String option;
+        GpuMode(String option) { this.option = option; }
+
+        static GpuMode read(Properties switches) {
+            return switch (switches.getProperty(GPU_TERRAIN, "off").trim().toLowerCase(java.util.Locale.ROOT)) {
+                case "off", "false" -> OFF;
+                case "empty-server", "true" -> EMPTY_SERVER;
+                case "with-players" -> WITH_PLAYERS;
+                default -> null;
+            };
+        }
+    }
     record Status(Group group, State state, String reason) {}
 
     interface Installation {
@@ -28,13 +52,38 @@ final class Registry {
     private final Map<String, Status> statuses = new LinkedHashMap<>();
     final Set<String> mixins = new LinkedHashSet<>();
     final Set<String> cancelled = new HashSet<>();
+    final boolean gpuCheck;
+    final GpuMode gpuMode;
+    final int gpuVendor;
+    final String newerC2me;
 
     Registry(Group[] groups, Installation installed, Properties switches) {
+        String c2me = installed.version("c2me");
+        newerC2me = isNewer(c2me) ? c2me : null;
+        gpuCheck = Boolean.parseBoolean(switches.getProperty(GPU_CHECK, "false").trim());
+        gpuMode = newerC2me == null ? java.util.Objects.requireNonNullElse(GpuMode.read(switches), GpuMode.OFF) : GpuMode.OFF;
+        int vendor = parseVendor(switches.getProperty(GPU_VENDOR, "0"));
+        gpuVendor = vendor < 0 ? 0 : vendor;
         for (var group : groups) {
             Status status = check(group, installed, switches);
+            if (status.state == State.ON && group.id.equals(GPU_TERRAIN) && vendor < 0) {
+                status = new Status(group, State.OFF, "invalid " + GPU_VENDOR + " (expected 0, 0x10de or 0x1002)");
+            }
             if (statuses.putIfAbsent(group.id, status) != null) throw new IllegalArgumentException(group.id);
         }
         select();
+    }
+
+    private static int parseVendor(String value) {
+        try {
+            int vendor = Integer.decode(value.trim());
+            return switch (vendor) {
+                case 0, 0x10de, 0x1002 -> vendor;
+                default -> -1;
+            };
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private void select() {
@@ -48,6 +97,9 @@ final class Registry {
                 case "lithium.terrain-counts" -> enabled("c2me.terrain") ? null : "requires terrain spans";
                 case "lithostitched.density-volumes" -> enabled("c2me.dfc") ? null : "requires the density compiler";
                 case "terrablender.material-sequences" -> enabled("c2me.surface") ? null : "requires the surface compiler";
+                case "chunky.login-yield" -> enabled("chunky.pregeneration") ? null : "requires Chunky pregeneration";
+                case "gpu.chunky-players" -> gpuMode != GpuMode.WITH_PLAYERS ? "requires gpu.terrain=with-players"
+                        : !enabled(GPU_TERRAIN) || !enabled("chunky.pregeneration") ? "requires Vulkan and Chunky pregeneration" : null;
                 default -> null;
             };
             if (reason != null) {
@@ -88,16 +140,44 @@ final class Registry {
         return statuses.values();
     }
 
+    static boolean optionalExternal(String mod) {
+        return mod.equals("chunky") || mod.equals("distanthorizons");
+    }
+
+    private static boolean isNewer(String version) {
+        if (version == null || version.equals(TESTED_C2ME)) return false;
+        try {
+            return net.fabricmc.loader.api.SemanticVersion.parse(version)
+                    .compareTo(net.fabricmc.loader.api.SemanticVersion.parse(TESTED_C2ME)) > 0;
+        } catch (net.fabricmc.loader.api.VersionParsingException ignored) {
+            return false;
+        }
+    }
+
     static Status check(Group group, Installation installed, Properties switches) {
         String version = installed.version(group.mod);
         if (version == null) return new Status(group, State.OFF, "not installed");
+        boolean newer = isNewer(group.mod.equals("c2me") ? version : installed.version("c2me"));
+        if (newer && PINNED.contains(group.id)) {
+            return new Status(group, State.OFF, "requires tested C2ME .175");
+        }
+        if (group.id.equals("chunky.pregeneration")) {
+            String c2me = installed.version("c2me");
+            if (c2me == null) return new Status(group, State.OFF, "C2ME not installed");
+            if (!TESTED_C2ME.equals(c2me))
+                return new Status(group, State.SUSPENDED, "unsupported C2ME " + c2me);
+        }
         if (group.id.equals("c2me.light-hooks") && installed.version("scalablelux") == null) {
             return new Status(group, State.OFF, "ScalableLux not installed");
         }
         if (group.id.equals("c2me.shifts") && !Boolean.parseBoolean(switches.getProperty("c2me.lattice", "true").trim())) {
             return new Status(group, State.OFF, "requires the lattice sampler, disabled in config");
         }
-        if (!Boolean.parseBoolean(switches.getProperty(group.id, "true").trim())) {
+        if (group.id.equals(GPU_TERRAIN)) {
+            var mode = GpuMode.read(switches);
+            if (mode == null) return new Status(group, State.OFF, "expected off, empty-server or with-players");
+            if (mode == GpuMode.OFF) return new Status(group, State.OFF, "disabled in config");
+        } else if (!Boolean.parseBoolean(switches.getProperty(group.id, group.defaultSwitch()).trim())) {
             return new Status(group, State.OFF, "disabled in config");
         }
         try {
@@ -106,8 +186,9 @@ final class Registry {
                             installed.read("ca.spottedleaf.starlight.common.light.InitialLight") != null)) {
                 return new Status(group, State.OFF, "already integrated");
             }
-            if (!version.equals(group.version)) {
-                return new Status(group, State.SUSPENDED, "found " + version + ", expected " + group.version);
+            if (!version.equals(group.version) && !(newer && group.mod.equals("c2me") && !group.hashes.isEmpty())) {
+                return new Status(group, optionalExternal(group.mod) ? State.OFF : State.SUSPENDED,
+                        VERSION_MISMATCH + version + ", expected " + group.version);
             }
             if (group.id.equals("c2me.light-hooks") && !"0.3.0-alpha.0.11+26.4.1".equals(installed.version("scalablelux"))) {
                 return new Status(group, State.SUSPENDED, "unsupported ScalableLux " + installed.version("scalablelux"));

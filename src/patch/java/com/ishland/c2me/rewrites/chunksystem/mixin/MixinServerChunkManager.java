@@ -29,7 +29,6 @@ import com.ishland.c2me.rewrites.chunksystem.common.statuses.ServerAccessible;
 import com.ishland.flowsched.scheduler.ItemHolder;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import io.github.furrymileon.overclocked.OperationHooks;
 import net.minecraft.server.world.ChunkHolder;
 import net.minecraft.server.world.ServerChunkLoadingManager;
 import net.minecraft.server.world.ServerChunkManager;
@@ -55,14 +54,11 @@ public abstract class MixinServerChunkManager {
     private void c2me$checkFullIndex(CallbackInfo ci) {
         c2me$useFullIndex = !Config.delayFullChunkEvents && !io.github.furrymileon.overclocked.PatchOptions.syncEntityManager
                 && ((Object) this).getClass() == ServerChunkManager.class && chunkLoadingManager.getClass() == ServerChunkLoadingManager.class
-                && WorldgenMixins.forwardsLocalOperation("full-holder-lookup", "c2me.scheduler",
-                        ServerChunkManager.class, "getWorldChunk:getChunkNow")
-                && WorldgenMixins.unmodified(ServerChunkManager.class, "getChunkHolder")
+                && WorldgenMixins.unmodified(ServerChunkManager.class, "getWorldChunk:getChunkNow", "getChunkHolder")
                 && WorldgenMixins.unmodified(ServerChunkLoadingManager.class, "getChunkHolder", "getCurrentChunkHolder")
                 && WorldgenMixins.unmodified(ServerAccessible.class, NewChunkHolderVanillaInterface.class, ItemHolder.class);
     }
 
-    @OperationHooks.Boundary(value = "full-holder-lookup", local = true)
     @WrapOperation(method = "getWorldChunk(II)Lnet/minecraft/world/chunk/WorldChunk;", require = 0,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerChunkManager;getChunkHolder(J)Lnet/minecraft/server/world/ChunkHolder;"))
     private ChunkHolder c2me$findFullHolder(ServerChunkManager manager, long pos, Operation<ChunkHolder> original) {

@@ -1,0 +1,22 @@
+[{
+  "id": "gpu.terrain",
+  "mod": "c2me",
+  "version": "0.4.2-alpha.0.175+26.4.1",
+  "marker": "com.ishland.c2me.base.common.util.WorldgenMixins",
+  "optIn": true,
+  "cost": "CPU terrain and noise biome generation",
+  "mixins": ["gpu.TerrainMixin", "gpu.NoiseBiomesMixin", "gpu.SectionCountsMixin", "gpu.PlayerArrivalMixin"],
+  "targets": ["net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator", "net.minecraft.world.level.chunk.ChunkGenerator",
+              "net.minecraft.world.level.chunk.LevelChunkSection", "net.minecraft.server.players.PlayerList"]
+}, {
+  "id": "gpu.chunky-players",
+  "mod": "c2me",
+  "version": "0.4.2-alpha.0.175+26.4.1",
+  "cost": "Vulkan stays off while players are online",
+  "mixins": ["gpu.PlayerTrackingMixin"],
+  "targets": ["net.minecraft.server.level.ChunkMap#move",
+              "net.minecraft.server.level.ChunkMap#updatePlayerStatus",
+              "net.minecraft.world.level.chunk.status.ChunkPyramid",
+              "net.minecraft.world.level.chunk.status.ChunkStep#getAccumulatedRadiusOf",
+              "net.minecraft.world.level.chunk.status.ChunkDependencies#getRadiusOf"]
+}]

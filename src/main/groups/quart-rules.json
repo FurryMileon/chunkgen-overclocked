@@ -10,6 +10,7 @@
       "climate.QuartMixin"
     ],
     "hashes": {
+      "dev.worldgen.lithostitched.mixin.common.mnbs.MNBSMixin": "00fa6398975aed10ea4b7fef46634da74b1ae3f5dc61413be963ed521d8c94ee",
       "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource#createResolverForChunk": "ff46295a76ec77be3f413fdfdfb4273a1ca48eb0bfe66b68a2b98e212767c5cd",
       "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource#getNoiseBiome": "71bb8cb91281990e78526e18c51e113cb622a59e02015384476c4c57d92aad7e",
       "dev.worldgen.lithostitched.impl.worldgen.biomeinjector.internal.InjectorBiomeSource#lambda$createResolverForChunk$0": "37713e970a59520afd86f2b585dde30db88a5b06338f38bddc4cc5422002303c",

@@ -36,11 +36,13 @@ class RegistryTest {
     private static Registry.Group group(String id, String desc) {
         String target = TARGET + desc;
         return new Registry.Group(id, MOD, VERSION, "example.Integrated", List.of(id), List.of("old." + id),
-                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work", List.of("example.Test"), List.of());
+                Map.of(target, Fingerprint.digest(ORIGINAL, target)), "extra generation work", List.of("example.Test"),
+                List.of(), id.equals(Registry.GPU_TERRAIN));
     }
 
     private static Registry registry(String version, byte[] target, boolean integrated, Properties config) {
-        return new Registry(new Registry.Group[]{group("first", "()I"), group("second", "(I)I")},
+        return new Registry(new Registry.Group[]{group("first", "()I"), group("second", "(I)I"),
+                group(Registry.GPU_TERRAIN, "()I")},
                 new Registry.Installation() {
                     public String version(String mod) { return version; }
                     public byte[] read(String name) {
@@ -70,7 +72,9 @@ class RegistryTest {
     }
 
     @Test void unrecognizedVersionSuspendsEvenIfTheBytecodeMatches() {
-        var registry = registry(VERSION + ".1", ORIGINAL, false, new Properties());
+        var config = new Properties();
+        config.setProperty(Registry.GPU_TERRAIN, "true");
+        var registry = registry(VERSION + ".1", ORIGINAL, false, config);
         registry.statuses().forEach(s -> assertEquals(SUSPENDED, s.state()));
         assertTrue(registry.cancelled.isEmpty());
     }
@@ -83,9 +87,10 @@ class RegistryTest {
     @Test void loadedTargetSuspendsTheWholeGroupAndKeepsOtherReplacements() {
         var registry = new Registry(new Registry.Group[]{
                 new Registry.Group("first", MOD, VERSION, null, List.of("one", "two", "shared"),
-                        List.of("old.first", "old.shared"), Map.of(), null, List.of("example.Loaded", "example.Other"), List.of()),
+                        List.of("old.first", "old.shared"), Map.of(), null, List.of("example.Loaded", "example.Other"),
+                        List.of(), false),
                 new Registry.Group("second", MOD, VERSION, null, List.of("three", "shared"),
-                        List.of("old.second", "old.shared"), Map.of(), null, List.of("example.Other"), List.of())
+                        List.of("old.second", "old.shared"), Map.of(), null, List.of("example.Other"), List.of(), false)
         }, new Registry.Installation() {
             public String version(String mod) { return VERSION; }
             public byte[] read(String name) { return null; }
@@ -104,11 +109,11 @@ class RegistryTest {
 
     @Test void auditResolvesTargetsBeforeInitializingOnlyActiveGuardOwners() {
         var first = new Registry.Group("first", MOD, VERSION, null, List.of(), List.of(), Map.of(), null,
-                List.of("Shared", "Broken"), List.of("MustNotInitialize"));
+                List.of("Shared", "Broken"), List.of("MustNotInitialize"), false);
         var second = new Registry.Group("second", MOD, VERSION, null, List.of(), List.of(), Map.of(), null,
-                List.of("Shared"), List.of("Guard", "Guard"));
+                List.of("Shared"), List.of("Guard", "Guard"), false);
         var disabled = new Registry.Group("disabled", MOD, VERSION, null, List.of(), List.of(), Map.of(), null,
-                List.of("DisabledTarget"), List.of("DisabledGuard"));
+                List.of("DisabledTarget"), List.of("DisabledGuard"), false);
         var calls = new java.util.ArrayList<String>();
         var failures = new java.util.LinkedHashMap<String, String>();
         StartupChecks.run(List.of(new Registry.Status(first, ON, null), new Registry.Status(second, ON, null),
@@ -120,6 +125,108 @@ class RegistryTest {
         assertEquals(List.of("Shared:false", "Broken:false", "Guard:true"), calls);
         assertEquals(Set.of("first"), failures.keySet());
         assertTrue(failures.get("first").contains("Broken"));
+    }
+
+    @Test void gpuTerrainRequiresExplicitOptIn() {
+        var config = new Properties();
+        var defaults = registry(VERSION, ORIGINAL, false, config);
+        assertFalse(defaults.enabled(Registry.GPU_TERRAIN));
+        assertFalse(defaults.mixins.contains(Registry.GPU_TERRAIN));
+        assertTrue(defaults.enabled("first"));
+
+        config.setProperty(Registry.GPU_TERRAIN, "true");
+        var enabled = registry(VERSION, ORIGINAL, false, config);
+        assertTrue(enabled.enabled(Registry.GPU_TERRAIN));
+        assertTrue(enabled.mixins.contains(Registry.GPU_TERRAIN));
+        assertFalse(enabled.gpuCheck);
+        assertEquals(0, enabled.gpuVendor);
+        assertEquals(Registry.GpuMode.EMPTY_SERVER, enabled.gpuMode);
+
+        config.setProperty(Registry.GPU_TERRAIN, "with-players");
+        var online = registry(VERSION, ORIGINAL, false, config);
+        assertTrue(online.enabled(Registry.GPU_TERRAIN));
+        assertEquals(Registry.GpuMode.WITH_PLAYERS, online.gpuMode);
+
+        config.setProperty(Registry.GPU_TERRAIN, "typo");
+        assertFalse(registry(VERSION, ORIGINAL, false, config).enabled(Registry.GPU_TERRAIN));
+
+        config.setProperty(Registry.GPU_TERRAIN, "false");
+        assertFalse(registry(VERSION, ORIGINAL, false, config).enabled(Registry.GPU_TERRAIN));
+    }
+
+    @Test void gpuVendorSelectionDoesNotFallBackToAnotherAdapterOnInvalidInput() {
+        var config = new Properties();
+        config.setProperty(Registry.GPU_TERRAIN, "true");
+        config.setProperty(Registry.GPU_CHECK, "true");
+        config.setProperty(Registry.GPU_VENDOR, " 0x10de ");
+        var nvidia = registry(VERSION, ORIGINAL, false, config);
+        assertTrue(nvidia.enabled(Registry.GPU_TERRAIN));
+        assertTrue(nvidia.gpuCheck);
+        assertEquals(0x10de, nvidia.gpuVendor);
+
+        config.setProperty(Registry.GPU_VENDOR, "4098");
+        var amd = registry(VERSION, ORIGINAL, false, config);
+        assertTrue(amd.enabled(Registry.GPU_TERRAIN));
+        assertEquals(0x1002, amd.gpuVendor);
+
+        for (String invalid : List.of("0x8086", "not a vendor id")) {
+            config.setProperty(Registry.GPU_VENDOR, invalid);
+            var registry = registry(VERSION, ORIGINAL, false, config);
+            assertFalse(registry.enabled(Registry.GPU_TERRAIN));
+            assertTrue(registry.enabled("first"));
+        }
+    }
+
+    @Test void unknownExternalVersionsOnlyDisableTheirOwnIntegrations() {
+        var groups = new Registry.Group[]{
+                group("cpu", "()I"), group(Registry.GPU_TERRAIN, "()I"),
+                optional("chunky.pregeneration", "chunky", "1.5.123"),
+                optional("dh.column-runs", "distanthorizons", "3.5.0"),
+                optional("dh.backlog", "distanthorizons", "3.5.0")
+        };
+        var config = new Properties();
+        config.setProperty(Registry.GPU_TERRAIN, "true");
+        var candidate = new Registry(groups, new Registry.Installation() {
+            public String version(String mod) { return mod.equals(MOD) ? VERSION : "unknown"; }
+            public byte[] read(String name) { return name.equals("example.Test") ? ORIGINAL : null; }
+        }, config);
+        assertEquals(Set.of("cpu", Registry.GPU_TERRAIN), candidate.mixins);
+        for (var status : candidate.statuses()) {
+            if (Registry.optionalExternal(status.group().mod())) {
+                assertEquals(OFF, status.state());
+                assertTrue(status.reason().contains("unknown"));
+            }
+        }
+    }
+
+    @Test void newerC2meKeepsMatchingTerrainAndDisablesPinnedIntegrations() {
+        var config = new Properties();
+        config.setProperty(Registry.GPU_TERRAIN, "with-players");
+        var groups = new Registry.Group[]{group("changed", "()I"), group("unchanged", "(I)I"),
+                group("c2me.storage", "(I)I"), group("c2me.scheduler", "(I)I"), group("c2me.workers", "(I)I"),
+                group(Registry.GPU_TERRAIN, "(I)I"), group("gpu.chunky-players", "(I)I"),
+                optional("chunky.pregeneration", "chunky", "1.5.123")};
+        var registry = new Registry(groups, new Registry.Installation() {
+            public String version(String mod) {
+                return mod.equals("c2me") ? "0.4.2-alpha.0.176+26.4.1" : "1.5.123";
+            }
+
+            public byte[] read(String name) {
+                return name.equals("example.Test") ? fixture(18) : null;
+            }
+        }, config);
+        assertEquals(Set.of("unchanged"), registry.mixins);
+        assertEquals(Set.of("old.unchanged"), registry.cancelled);
+        assertEquals(Registry.GpuMode.OFF, registry.gpuMode);
+        var statuses = registry.statuses().iterator();
+        assertEquals(SUSPENDED, statuses.next().state());
+        assertEquals(ON, statuses.next().state());
+        statuses.forEachRemaining(s -> assertEquals(OFF, s.state(), s.group().id()));
+    }
+
+    private static Registry.Group optional(String id, String mod, String version) {
+        return new Registry.Group(id, mod, version, null, List.of(id), List.of(), Map.of(), null, List.of(),
+                List.of(), false);
     }
 
     @Test void userSwitchWinsOverMismatch() {

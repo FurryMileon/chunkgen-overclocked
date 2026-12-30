@@ -21,7 +21,6 @@
 
 package com.ishland.c2me.base.common.util;
 
-import io.github.furrymileon.overclocked.EnclosingHooks;
 import io.github.furrymileon.overclocked.ForeignHooks;
 import io.github.furrymileon.overclocked.OperationHooks;
 import org.objectweb.asm.Handle;
@@ -52,8 +51,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class MixinObserver implements IExtension {
     record Observed(Map<String, Set<String>> changed, Map<String, Set<String>> inside, Map<String, Set<String>> fast,
-                    Map<String, Set<String>> replacements, Set<String> replaced, Set<String> interfaces,
-                    Map<String, OperationHooks.Plan> operations) {}
+                    Set<String> replaced, Set<String> interfaces, Map<String, OperationHooks.Plan> operations) {}
 
     private record Original(Map<String, Boolean> synthetic, List<String> interfaces) {}
 
@@ -155,8 +153,8 @@ public final class MixinObserver implements IExtension {
 
         final Set<String> interfaces = new HashSet<>(original.interfaces().size() * 2);
         for (String type : original.interfaces()) interfaces.add(type.replace('/', '.'));
-        OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, fast, EnclosingHooks.replacements(merged, replaced),
-                replaced, interfaces, OperationHooks.inspect(node, merged)));
+        OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, fast, replaced, interfaces,
+                OperationHooks.inspect(node, merged)));
     }
 
     private static Map<String, List<MethodNode>> callers(ClassNode node, Set<String> merged,

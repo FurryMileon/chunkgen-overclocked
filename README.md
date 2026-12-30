@@ -2,49 +2,54 @@
 
 A Fabric add-on for C2ME that speeds up terrain generation, lighting and chunk saves. It works on the server. Players don't need to install it.
 
-![Chunks per second](docs/speed.svg)
+![Saved chunks per second](docs/speed.svg)
 
-![Memory](docs/memory.svg)
+![Peak server process memory](docs/memory.svg)
 
 ## Install
 
-Use Minecraft 26.4.1 and Java 25. Put the jar from [Releases](https://github.com/FurryMileon/chunkgen-overclocked/releases) and [C2ME .175](https://modrinth.com/mod/c2me-fabric/version/vzQuYLE3) in `mods/`. [ScalableLux .11](https://modrinth.com/mod/scalablelux/version/L9ECf5wf) is optional. Run `/chunkgen status` to see which optimizations are active.
+Use Minecraft 26.4.1 and Java 25. Put the jar from [Releases](https://github.com/FurryMileon/chunkgen-overclocked/releases) and [C2ME .175](https://modrinth.com/mod/c2me-fabric/version/vzQuYLE3) in `mods/`. [ScalableLux .11](https://modrinth.com/mod/scalablelux/version/L9ECf5wf) is optional. Run `/chunkgen status` to see which optimizations are on.
 
-## How it was measured
+On newer C2ME builds, the storage and scheduler shortcuts, worker override, Chunky integration and Vulkan stay off. Other C2ME optimizations still need matching bytecode.
 
-Ryzen 9 7950X3D, 32 threads, `-Xmx10G`, Minecraft 26.4.1, C2ME .175 and ScalableLux .11. Each server warmed up on 25,000 chunks, then saved 100,000 in the plain world or 50,000 with a mod pack. The averages include the final save and filesystem sync, and every chunk was checked on disk.
+## Experimental Vulkan terrain
 
-The 1.1 figures were measured with the 1.1.0 build; 1.1.1 changes compatibility only.
+Set `gpu.terrain` in `config/chunkgen_overclocked.properties` and restart:
+
+- `off` (default): use the CPU.
+- `empty-server`: use Vulkan for eligible pregeneration while nobody is connected.
+- `with-players`: also use Vulkan for distant Chunky work. Player-requested chunks stay on the CPU. If a player approaches the task area or server ticks run long, Chunky switches to the CPU.
+
+On NVIDIA cards, Overclocked uses smaller batches when a recognized game is rendering on the same card. If those batches run late, it sends work back to the CPU. Use `gpu.terrain.check=true` on a disposable world to compare GPU results against the CPU.
+
+On an empty server, Chunky gives the shaders time to compile before issuing generation tickets. Back-to-back tasks can reuse the warmed shaders. The driver cache is under `.cache/chunkgen-overclocked`.
+
+Other pregenerators can call `Pregeneration.open(level, x, z, width, height)` on the server thread, use `apply(index)` for square-order tickets, and close the scope after their last ticket. Coordinates and dimensions are in chunks. These scopes use the GPU only on an empty server.
+
+## Benchmarks
+
+Ryzen 9 7950X3D, 32 threads, 10 GiB Java heap, RTX 5080. Overclocked ran with C2ME .175 and ScalableLux .11. Each long run warmed up on 25,000 chunks. The rates include the final save and filesystem sync. Every requested chunk was checked on disk.
+
+| Saved chunks per second | Stock | Overclocked CPU | Overclocked RTX 5080 |
+|---|---:|---:|---:|
+| Plain world, 100,000 chunks | 1,412 | 7,318 | 9,042 |
+| 142 server mods, 50,000 chunks | 893 | 2,329 | 3,731 |
+
+Stock is C2ME with ScalableLux, measured separately.
 
 <details>
-<summary>Numbers</summary>
+<summary>Chunky and GeneratorAccelerator2</summary>
 
-| Chunks saved per second | Stock | 1.1 |
-|---|---:|---:|
-| Plain world | 1,412 | **7,318** |
-| 54 world generation mods | 637 | **2,084** |
-| 142 server mods | 893 | **2,293** |
+![Chunky GPU comparison](docs/chunky-gpu.svg)
 
-| Memory, plain world | Stock | 1.1 |
-|---|---:|---:|
-| Mean peak heap | 10.0 GiB | **4.50 GiB** |
-| Mean peak process memory | 11.2 GiB | **6.22 GiB** |
-| Allocated per chunk | 5,242 KiB | **834 KiB** |
+These runs warmed up on 6,161 chunks and timed the next 24,947, including the final save and filesystem sync. The worldgen pack contains Terralith, Biomes O' Plenty and Nullscape with their required libraries. Overclocked ran once per cell on Minecraft 26.4.1. GA2 2.1.1.281 has no 26.4.1 build; its numbers are two-run means on Minecraft 26.1.2 with its own lighting. Both GPU columns use the RTX 5080.
 
-Stock is C2ME with ScalableLux, measured separately. The stock 142-mod pack used a different Fabrolia build.
-
-</details>
-
-<details>
-<summary>Against GA2</summary>
-
-Earlier CPU-only comparison on the same route with Terralith, Biomes O' Plenty and Nullscape. After a 25,000-chunk warm-up, each run saved and verified 18,750 chunks. GA2 has no 26.4.1 version, so the game and mod versions differ.
-
-| | Chunks saved per second |
-|---|---:|
-| GA2 2.1.1.281 on 26.1.2 | 1,723 |
-| This mod on 26.4.1 | **2,070** |
-| This mod with ScalableLux | **2,127** |
+| Saved chunks per second | Driver | Stock | Overclocked CPU | Overclocked GPU | GA2 CPU | GA2 GPU |
+|---|---|---:|---:|---:|---:|---:|
+| Plain | Chunky | 1,603 | 5,104.7 | 5,479.4 | 2,824 | 3,588 |
+| Plain | Square harness | — | 5,117.5 | 5,956.6 | 2,794 | 3,937 |
+| Worldgen pack | Chunky | — | 2,437.5 | 3,416.1 | 1,560 | 2,663 |
+| Worldgen pack | Square harness | — | 2,480.4 | 3,690.6 | 1,535 | 2,737 |
 
 </details>
 
@@ -53,3 +58,5 @@ Earlier CPU-only comparison on the same route with Terralith, Biomes O' Plenty a
 [Tested mods and how to build](docs/compatibility.md)
 
 Licence: [LGPL-3.0-only](LICENSE). See [NOTICE](NOTICE) for the C2ME, FlowSched, ScalableLux and native code credits.
+
+The Vulkan path adapts noise, biome and terrain code from [bonquifo's minecraft-terrain-cuda](https://github.com/bonquifo/minecraft-terrain-cuda) ([MIT](tools/terrain-prototype/LICENSE.bonquifo)).

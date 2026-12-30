@@ -9,6 +9,10 @@ Their upstream projects are RelativityMC/C2ME-fabric (ishland) and
 RelativityMC/ScalableLux (Spottedleaf and ishland). Respectively LGPL-3.0-only;
 no code from C2ME's proprietary c2me-opts-accel-opencl module is used.
 
+Vulkan terrain and oracle code adapted from https://github.com/bonquifo/minecraft-terrain-cuda
+(Copyright (c) 2026 bonquifo, MIT). See tools/terrain-prototype/LICENSE.bonquifo
+in the source and META-INF/licenses/LICENSE.bonquifo in the jar.
+
 The native region encoder includes a modified subset of libdeflate 1.27
 (Copyright 2016 Eric Biggers and 2024 Google LLC, MIT). Its license is in
 META-INF/licenses/libdeflate.txt in the jar and src/patch/c/vendor/libdeflate/COPYING

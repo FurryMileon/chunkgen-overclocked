@@ -63,7 +63,7 @@ final class RockSpans {
     private static final Class<?> MULTIPLE_TARGETS = List.of().getClass();
     private static final boolean PLAIN = FeatureReads.PLAIN
             && WorldgenMixins.unmodified(TagMatchRuleTest.class, "test", "tag")
-            & WorldgenMixins.unmodifiedForIdentityReads(RegistryEntry.Reference.class, true)
+            & WorldgenMixins.unmodifiedIncludingAdditions(RegistryEntry.Reference.class)
             & WorldgenMixins.unmodified(ReferenceOpenHashSet.class)
             & WorldgenMixins.unmodified(BlockState.class, "hasRandomTicks", "getOpacity", "getLuminance", "hasSidedTransparency")
             & WorldgenMixins.unmodified(ChunkLightProvider.class, "needsLightUpdate")

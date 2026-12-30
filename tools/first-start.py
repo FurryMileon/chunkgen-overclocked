@@ -39,8 +39,9 @@ def prepare(args, label, directory):
     jars = [args.jar, ROOT / '.deps/c2me.jar']
     if label != 'c2me':
         jars.append(ROOT / '.deps/scalablelux.jar')
-    if label in ('worldgen', 'big', 'owner'):
-        pack = args.owner_mods if label == 'owner' else args.packs / label / 'mods'
+    packs = {'worldgen': args.packs / 'worldgen/mods', 'big': args.packs / 'big/mods', 'owner': args.owner_mods}
+    if label in packs:
+        pack = packs[label]
         if not pack.is_dir():
             raise FileNotFoundError(pack)
         jars.extend(path for path in pack.glob('*.jar') if not path.name.lower().startswith(LOCAL_MODS))
@@ -114,6 +115,8 @@ def start(args, directory, number, receipt):
             status = list(until('[Server] chunkgen-smoke status'))
             if not any('System chat: Chunkgen Overclocked' in line for line in status):
                 raise AssertionError('Missing Chunkgen Overclocked status')
+            if not any(line.startswith('c2me / gpu.terrain: off') for line in status):
+                raise AssertionError('Vulkan did not stay off by default')
             suspended = {match[1]: match[2] for line in status if (match := SUSPENDED.fullmatch(line.strip()))}
             send(['save-all flush'])
             for _ in until('Saved the game'):
@@ -137,7 +140,7 @@ def main():
     parser = argparse.ArgumentParser(description='Check 289 FULL chunks on fresh installs and after restarting.')
     parser.add_argument('output', type=Path)
     parser.add_argument('--server', type=Path, required=True, help='Fabric 26.4.1 server install with an accepted EULA')
-    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.1.1.jar')))
+    parser.add_argument('--jar', type=Path, default=Path(os.getenv('JAR', ROOT / 'build/libs/chunkgen-overclocked-1.2.0.jar')))
     parser.add_argument('--packs', type=Path, default=os.getenv('PACKS') or None,
                         help='Root containing worldgen/mods and big/mods (or set PACKS)')
     parser.add_argument('--owner-mods', type=Path, default=os.getenv('OWNER_MODS') or None,
