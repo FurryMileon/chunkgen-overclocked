@@ -134,6 +134,10 @@ public final class WorldgenMixins {
     }
 
     public static boolean hasForeignQuery(Class<?> type, String method, String group) {
+        return foreignQuery(type, method, group, name -> true);
+    }
+
+    private static boolean foreignQuery(Class<?> type, String method, String group, Predicate<String> report) {
         Set<String> names = new HashSet<>();
         if (!runtimeNames(type, method, names)) return true;
         boolean foreign = false;
@@ -141,9 +145,20 @@ public final class WorldgenMixins {
             if (allowed(entry.getKey())) continue;
             if (!entry.getValue().contains(EVERYTHING) && Collections.disjoint(names, entry.getValue())) continue;
             foreign = true;
-            io.github.furrymileon.overclocked.Suspensions.foreignHook(group, entry.getKey());
+            if (report.test(entry.getKey())) io.github.furrymileon.overclocked.Suspensions.foreignHook(group, entry.getKey());
         }
         return foreign;
+    }
+
+    public static boolean forwardsOperationChain(String site, String group, Class<?> type, String method) {
+        var observed = MixinObserver.get(type);
+        var plan = observed == null ? null : observed.operations().get(site);
+        if (plan != null && plan.mode() == io.github.furrymileon.overclocked.OperationHooks.Mode.REPLACES) {
+            io.github.furrymileon.overclocked.Suspensions.record(group, plan.reason());
+            return false;
+        }
+        foreignQuery(type, method, group, io.github.furrymileon.overclocked.OperationHooks::foreign);
+        return plan != null && plan.mode() == io.github.furrymileon.overclocked.OperationHooks.Mode.FORWARD;
     }
 
     public static boolean unmodifiedFastPath(Class<?> type) {

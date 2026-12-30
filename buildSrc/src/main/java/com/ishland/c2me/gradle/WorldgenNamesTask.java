@@ -172,6 +172,7 @@ public abstract class WorldgenNamesTask extends DefaultTask {
     }
 
     private void scan(ClassModel model, Map<String, Set<String>> requested) {
+        if (model.thisClass().asInternalName().equals(OWNER)) return;
         for (MethodModel method : model.methods()) {
             if (method.code().isEmpty()) continue;
             final List<Instruction> instructions = new ArrayList<>();
@@ -185,6 +186,7 @@ public abstract class WorldgenNamesTask extends DefaultTask {
                             || invoke.name().equalsString("unmodifiedExcept")
                                 && invoke.type().equalsString("(Ljava/util/function/Predicate;" + PARAMETERS)
                             || invoke.name().equalsString("withForeignHooks")
+                            || invoke.name().equalsString("forwardsOperationChain")
                             || invoke.name().equalsString("unmodifiedOutsideQueries"))) {
                     collect(model.thisClass().asInternalName(), instructions, i, requested);
                 } else if (instructions.get(i) instanceof InvokeInstruction invoke

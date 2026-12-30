@@ -25,6 +25,7 @@ import com.ishland.c2me.opts.worldgen.vanilla.common.structure.JigsawSpace;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import io.github.furrymileon.overclocked.OperationHooks;
 import net.minecraft.structure.pool.StructurePoolBasedGenerator;
 import net.minecraft.util.function.BooleanBiFunction;
 import net.minecraft.util.shape.VoxelShape;
@@ -33,11 +34,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
-@Mixin(StructurePoolBasedGenerator.StructurePoolGenerator.class)
+@Mixin(value = StructurePoolBasedGenerator.StructurePoolGenerator.class, priority = 500)
 public class MixinStructurePoolGenerator {
     @Unique private JigsawSpace c2me$space;
 
-    @WrapOperation(method = "generatePiece", require = 1, at = @At(value = "INVOKE", target =
+    @OperationHooks.Boundary(JigsawSpace.CHAIN)
+    @WrapOperation(method = "generatePiece", require = 0, at = @At(value = "INVOKE", target =
             "Lnet/minecraft/util/shape/VoxelShapes;matchesAnywhere(Lnet/minecraft/util/shape/VoxelShape;Lnet/minecraft/util/shape/VoxelShape;Lnet/minecraft/util/function/BooleanBiFunction;)Z"))
     private boolean c2me$outside(VoxelShape initial, VoxelShape candidate, BooleanBiFunction onlySecond,
                                  Operation<Boolean> original, @Local(ordinal = 2) MutableObject<VoxelShape> owner) {
@@ -45,7 +47,8 @@ public class MixinStructurePoolGenerator {
                 || original.call(initial, candidate, onlySecond);
     }
 
-    @WrapOperation(method = "generatePiece", require = 1, at = @At(value = "INVOKE", target =
+    @OperationHooks.Boundary(value = JigsawSpace.CHAIN, lazyResult = true)
+    @WrapOperation(method = "generatePiece", require = 0, at = @At(value = "INVOKE", target =
             "Lnet/minecraft/util/shape/VoxelShapes;combine(Lnet/minecraft/util/shape/VoxelShape;Lnet/minecraft/util/shape/VoxelShape;Lnet/minecraft/util/function/BooleanBiFunction;)Lnet/minecraft/util/shape/VoxelShape;"))
     private VoxelShape c2me$subtract(VoxelShape initial, VoxelShape piece, BooleanBiFunction onlyFirst,
                                       Operation<VoxelShape> original, @Local(ordinal = 2) MutableObject<VoxelShape> owner) {

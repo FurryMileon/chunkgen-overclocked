@@ -90,7 +90,7 @@ def main():
     parser.add_argument('--alter', action='store_true')
     parser.add_argument('--integrated', action='store_true')
     parser.add_argument('--baseline', action='store_true')
-    parser.add_argument('--mod-jar', type=Path, default=ROOT / 'build/libs/chunkgen-overclocked-1.0.5.jar')
+    parser.add_argument('--mod-jar', type=Path, default=ROOT / 'build/libs/chunkgen-overclocked-1.0.6.jar')
     args = parser.parse_args(['--mc', '26.4.1', '--classpath', (RIG / 'cp-26.4.1').read_text().strip(),
                               '--eula', str(RIG / 'eula.txt'), '--workers', '2', '--cpus', '3', '--heap', '3072',
                               '--width', '3', '--edge', '5', '--warmup', '1', '--count', '3', '--seed', '20261212',

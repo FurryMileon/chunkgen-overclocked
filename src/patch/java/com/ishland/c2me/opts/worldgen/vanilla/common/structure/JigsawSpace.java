@@ -42,16 +42,17 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 
 public final class JigsawSpace {
-    public static final boolean PLAIN = WorldgenMixins.unmodifiedExcept(
-                    "com.ishland.c2me.opts.worldgen.vanilla.mixin.structure.MixinStructurePoolGenerator"::equals,
+    public static final String CHAIN = "jigsaw-space";
+    public static final boolean PLAIN = !WorldgenMixins.hasForeignQuery(StructurePoolBasedGenerator.class,
+                    "generate:addPieces", "c2me.structure")
+            & WorldgenMixins.forwardsOperationChain(CHAIN, "c2me.structure",
                     StructurePoolBasedGenerator.StructurePoolGenerator.class, "generatePiece")
-            & WorldgenMixins.unmodified(StructurePoolBasedGenerator.class, "generate:addPieces")
-            & WorldgenMixins.unmodified(StructurePoolBasedGenerator.ShapedPoolStructurePiece.class, "<init>")
-            & WorldgenMixins.unmodified(VoxelShapes.class, VoxelShape.class, ArrayVoxelShape.class,
-            SimpleVoxelShape.class, VoxelSet.class, BitSetVoxelSet.class, BooleanBiFunction.class,
-            DisjointPairList.class, FractionalDoubleList.class, FractionalPairList.class,
-            IdentityPairList.class, SimplePairList.class)
-            & WorldgenMixins.unmodified(Box.class, "from", "intersects", "contract");
+            && WorldgenMixins.unmodified(StructurePoolBasedGenerator.ShapedPoolStructurePiece.class, "<init>")
+            && WorldgenMixins.unmodified(VoxelShapes.class, VoxelShape.class, ArrayVoxelShape.class,
+                    SimpleVoxelShape.class, VoxelSet.class, BitSetVoxelSet.class, BooleanBiFunction.class,
+                    DisjointPairList.class, FractionalDoubleList.class, FractionalPairList.class,
+                    IdentityPairList.class, SimplePairList.class)
+            && WorldgenMixins.unmodified(Box.class, "from", "intersects", "contract");
 
     private final IdentityHashMap<MutableObject<VoxelShape>, ArrayList<Box>> holes = new IdentityHashMap<>();
 
