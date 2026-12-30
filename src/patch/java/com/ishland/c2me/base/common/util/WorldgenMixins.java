@@ -79,6 +79,9 @@ public final class WorldgenMixins {
             if (origin == null) continue;
             String name = MixinObserver.mergedOrigin(origin);
             if (allowed(name)) continue;
+            if (name.equals("de.ambertation.wover.structure.mixin.BeardifierMixin")
+                    && method.getName().endsWith("$wover_addSdfGround")
+                    && io.github.furrymileon.overclocked.Overclocked.enabled("wover.structure")) continue;
             if (harmless(name).contains(method.getName()) &&
                     (name.equals("cc.cassian.asphodel.mixin.HolderReferenceMixin")
                     || name.equals("cc.cassian.mru.mixin.HolderMixin")
@@ -313,6 +316,10 @@ public final class WorldgenMixins {
                     Set.of("saveAllChunks", "saveChunkIfNeeded");
             case "org.embeddedt.modernfix.common.mixin.perf.worldgen_allocation.ClimateRTreeMixin" -> Set.of("create");
             case "dev.worldgen.lithostitched.mixin.common.BeardifierMixin" -> Set.of("forStructuresInChunk");
+            case "de.ambertation.wover.structure.mixin.BeardifierMixin" ->
+                    io.github.furrymileon.overclocked.Overclocked.enabled("wover.structure") ? Set.of("forStructuresInChunk") : Set.of();
+            case "de.ambertation.wover.structure.mixin.MaterialRuleContextMixin" ->
+                    io.github.furrymileon.overclocked.Overclocked.enabled("wover.structure") ? Set.of("getMinSurfaceLevel") : Set.of();
             case "dev.worldgen.lithostitched.mixin.common.mnbs.MNBSMixin" -> Set.of("<clinit>");
             case "dev.worldgen.lithostitched.mixin.common.BlockPredicateMixin" -> Set.of("<clinit>");
             case "dev.worldgen.lithostitched.mixin.common.timeline.BiomeMixin" -> Set.of("<clinit>");

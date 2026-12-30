@@ -9,6 +9,7 @@ Use Fabric for Minecraft 26.4.1 with Java 25 and C2ME .175. ScalableLux .11 is o
 - C2ME's `useDensityFunctionCompiler` setting controls generated density loops. `default` leaves small graphs alone, `true` requests compilation in every dimension and `false` turns it off.
 - TerraBlender uses separate region caches for each worker. Lithostitched can reuse a sampled density volume within one chunk. Repurposed Structures gets a separate processor list for each template placement.
 - Lithium keeps its block counts and random-tick index. ScalableLux inherits sky light across omitted air sections on reload.
+- WorldWeaver 26.401.4 keeps its structure shaping and surface rules with the terrain optimizations enabled. BetterEnd 26.401.4 saves pillar heights one write at a time when `betterend.world-state` is enabled.
 
 ## Known problems
 

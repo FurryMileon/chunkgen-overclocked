@@ -46,7 +46,7 @@ public final class Overclocked {
         var inputs = inputs();
         startup = null;
         var registry = new Registry(inputs.groups, inputs.installation, inputs.switches);
-        Suspensions.report(registry.statuses());
+        Suspensions.queue(registry.statuses());
         return registry;
     }
 

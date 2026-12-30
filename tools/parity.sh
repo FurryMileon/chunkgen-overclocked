@@ -4,7 +4,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?provide a fresh absolute result path}
 lane=${LANE:-$HOME/.local/state/fabrolia/r341/run.sh}
 rig=${C2ME_RIG:-$HOME/.local/state/c2me-rig}
-mod=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.1.jar}
+mod=${JAR:-$root/build/libs/chunkgen-overclocked-1.0.2.jar}
 c2me="$root/.deps/c2me.jar"
 lux="$root/.deps/scalablelux.jar"
 mkdir -p "$out"

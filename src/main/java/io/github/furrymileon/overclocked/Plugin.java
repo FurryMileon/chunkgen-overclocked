@@ -27,7 +27,7 @@ public final class Plugin implements IMixinConfigPlugin {
     }
     private static void suspendLoadedTargets() {
         var tracker = MixinService.getService().getClassTracker();
-        if (tracker != null) Suspensions.report(Overclocked.registry().suspendLoaded(tracker::isClassLoaded));
+        if (tracker != null) Suspensions.queue(Overclocked.registry().suspendLoaded(tracker::isClassLoaded));
     }
 
     @Override public boolean shouldApplyMixin(String target, String mixin) { return true; }

@@ -1,0 +1,23 @@
+[{
+  "id": "wover.structure",
+  "mod": "wover-structure",
+  "version": "26.401.4",
+  "cost": "structure density and terrain column optimizations may fall back",
+  "mixins": [],
+  "hashes": {
+    "de.ambertation.wover.structure.mixin.BeardifierMixin": "742fadb14999eaaa372796983cb5621ee9ae507608f026d5beb3dc44ba00441c",
+    "de.ambertation.wover.structure.mixin.MaterialRuleContextMixin": "af5498442cdb65a2acbd59e9653c9f99ef2314e6bb0c7aaa53690378c0332343",
+    "de.ambertation.wover.structure.impl.sdf.SdfBeardifier": "b6064abec7af9a8437465434507af2c83edd9bd48fb819695dc90f9fb825411d",
+    "de.ambertation.wover.structure.impl.sdf.SdfSamplers": "c374b15c1095cc90a1d5ed1fce9c10811867a9bb68acb3dc3046617c35789738"
+  }
+}, {
+  "id": "betterend.world-state",
+  "mod": "betterend",
+  "version": "26.401.4",
+  "cost": "concurrent saves can lose pillar height data",
+  "mixins": ["betterend.WorldConfigMixin", "betterend.CompoundTagAccess"],
+  "hashes": {
+    "de.ambertation.wunderlib.state.impl.WorldConfigImpl": "6a0eb87d046e162b2c79d2b8bd3c66c3d0d23ec0e06bc33839ad5c8ca1d61a83",
+    "org.betterx.betterend.mixin.common.SpikeFeatureMixin": "f4ef1195a0d10a8d53746b2240542d1c35a253f02fa4bb1ae5020061b901d827"
+  }
+}]
