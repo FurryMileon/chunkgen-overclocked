@@ -55,15 +55,18 @@ public final class Suspensions {
     }
 
     public static void preflight() {
-        check("c2me.beard", "structure_weight_sampler.OverclockedStructureSupport");
-        check("c2me.terrain", "terrain.OverclockedColumnFill");
+        String worldgen = "com.ishland.c2me.opts.worldgen.vanilla.common.";
+        check("c2me.beard", worldgen + "structure_weight_sampler.OverclockedStructureSupport");
+        check("c2me.terrain", worldgen + "terrain.OverclockedColumnFill");
+        check("c2me.snow", worldgen + "snow.OverclockedWarmSurface");
+        check("c2me.scheduler", "com.ishland.c2me.rewrites.chunksystem.common.statuses.VanillaWorldGenerationDelegate$OverclockedReuse");
         flush();
     }
 
     private static void check(String group, String name) {
         if (!Overclocked.enabled(group)) return;
         try {
-            Class.forName("com.ishland.c2me.opts.worldgen.vanilla.common." + name);
+            Class.forName(name);
         } catch (ClassNotFoundException | LinkageError e) {
             record(group, "cannot preflight " + name + ": " + e);
         }

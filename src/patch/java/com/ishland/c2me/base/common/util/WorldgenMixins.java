@@ -127,6 +127,25 @@ public final class WorldgenMixins {
         return check(type, name -> allowed(name) || compatible.test(name), false, method, methods);
     }
 
+    public static boolean unmodifiedOutsideQueries(Class<?> type, String... methods) {
+        Set<String> names = new HashSet<>();
+        for (String method : methods) if (!runtimeNames(type, method, names)) return false;
+        return check(type, WorldgenMixins::allowed, null, Scope.ALL, names);
+    }
+
+    public static boolean hasForeignQuery(Class<?> type, String method, String group) {
+        Set<String> names = new HashSet<>();
+        if (!runtimeNames(type, method, names)) return true;
+        boolean foreign = false;
+        for (var entry : CHANGES.get(type).methods().entrySet()) {
+            if (allowed(entry.getKey())) continue;
+            if (!entry.getValue().contains(EVERYTHING) && Collections.disjoint(names, entry.getValue())) continue;
+            foreign = true;
+            io.github.furrymileon.overclocked.Suspensions.foreignHook(group, entry.getKey());
+        }
+        return foreign;
+    }
+
     public static boolean unmodifiedFastPath(Class<?> type) {
         return check(type, WorldgenMixins::allowed, null, Scope.FAST);
     }
@@ -195,6 +214,11 @@ public final class WorldgenMixins {
     }
 
     private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, Scope scope) {
+        return check(type, trusted, names, scope, Set.of());
+    }
+
+    private static boolean check(Class<?> type, Predicate<String> trusted, Set<String> names, Scope scope,
+                                 Set<String> excluded) {
         boolean unmodified = true;
         final Changes changes = CHANGES.get(type);
         var selected = switch (scope) {
@@ -206,7 +230,10 @@ public final class WorldgenMixins {
             final String mixin = entry.getKey();
             if (trusted.test(mixin) && (names == null || !entry.getValue().contains(EVERYTHING) || allowed(mixin))) continue;
             final Set<String> changed = new TreeSet<>(entry.getValue());
-            if (names != null && !changed.contains(EVERYTHING)) changed.retainAll(names);
+            if (!changed.contains(EVERYTHING)) {
+                if (names != null) changed.retainAll(names);
+                changed.removeAll(excluded);
+            }
             changed.removeAll(harmless(mixin));
             if (changed.isEmpty()) continue;
             unmodified = false;

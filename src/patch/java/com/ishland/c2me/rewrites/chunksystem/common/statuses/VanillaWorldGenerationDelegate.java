@@ -111,7 +111,11 @@ public class VanillaWorldGenerationDelegate extends NewChunkStatus {
     private static final class Reuse {
         static final boolean SUPPORTED = WorldgenMixins.privateStorage(BoundedRegionArray.class, Object[].class)
                 && WorldgenMixins.unmodified(ChunkPos.class, KeyStatusPair.class, NewChunkStatus.class, ItemHolder.class,
-                        StatusAdvancingScheduler.class, VanillaWorldGenerationDelegate.class, ChunkLoadingContext.class);
+                        VanillaWorldGenerationDelegate.class, ChunkLoadingContext.class)
+                && WorldgenMixins.unmodifiedOutsideQueries(StatusAdvancingScheduler.class, "<init>", "getHolder");
+        static final boolean STOCK_LOOKUP = SUPPORTED
+                && !WorldgenMixins.hasForeignQuery(StatusAdvancingScheduler.class, "getHolder", "c2me.scheduler")
+                && !WorldgenMixins.hasForeignQuery(StatusAdvancingScheduler.class, "<init>", "c2me.scheduler");
     }
 
     @Nullable
@@ -167,21 +171,49 @@ public class VanillaWorldGenerationDelegate extends NewChunkStatus {
         return null;
     }
 
-    private BoundedRegionArray<AbstractChunkHolder> holdersAround(ChunkLoadingContext context, ChunkPos pos, int radius) {
+    private BoundedRegionArray<AbstractChunkHolder> holdersAround(ChunkLoadingContext context, ChunkPos pos, int radius,
+                                                                 boolean remember, PinnedSquare cached) {
         final int size = radius * 2 + 1;
         final int center = radius * size + radius;
         final KeyStatusPair<ChunkPos, ChunkState, ChunkLoadingContext>[] dependencies = context.dependencies();
         final var holders = context.holder().getDependencyHolders(this);
-        return BoundedRegionArray.create(pos.x(), pos.z(), radius, (x, z) -> {
+        boolean reusable = (remember || cached != null)
+                && (Reuse.STOCK_LOOKUP || fullyPinned(context, pos, radius, dependencies, holders, cached));
+        if (cached != null && reusable) return cached.holders;
+        var region = BoundedRegionArray.<AbstractChunkHolder>create(pos.x(), pos.z(), radius, (x, z) -> {
             if (x == pos.x() && z == pos.z()) return context.holder().getUserData().get();
             int index = (x - pos.x() + radius) * size + (z - pos.z() + radius);
             if (index > center) index--;
-            if (holders != null && index < holders.length && holders[index] != null
-                    && dependencies[index].key().x() == x && dependencies[index].key().z() == z) {
-                return holders[index].getUserData().get();
-            }
+            if (isPinned(dependencies, holders, index, x, z)) return holders[index].getUserData().get();
             return context.theChunkSystem().getHolder(new ChunkPos(x, z)).getUserData().get();
         });
+        if (remember && reusable) {
+            context.holder().setPinnedDependencyView(new PinnedSquare(pos, radius, region));
+        }
+        return region;
+    }
+
+    private static boolean isPinned(KeyStatusPair<ChunkPos, ?, ?>[] dependencies, ItemHolder<?, ?, ?, ?>[] holders,
+                                    int index, int x, int z) {
+        return holders != null && index < dependencies.length && index < holders.length && holders[index] != null
+                && dependencies[index].key().x() == x && dependencies[index].key().z() == z;
+    }
+
+    private static boolean fullyPinned(ChunkLoadingContext context, ChunkPos pos, int radius,
+                                       KeyStatusPair<ChunkPos, ?, ?>[] dependencies, ItemHolder<?, ?, ?, ?>[] holders,
+                                       PinnedSquare cached) {
+        if (cached != null && cached.holders.get(pos.x(), pos.z()) != context.holder().getUserData().get()) return false;
+        int index = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                int x = pos.x() + dx, z = pos.z() + dz;
+                if (!isPinned(dependencies, holders, index, x, z)
+                        || (cached != null && cached.holders.get(x, z) != holders[index].getUserData().get())) return false;
+                index++;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -193,7 +225,7 @@ public class VanillaWorldGenerationDelegate extends NewChunkStatus {
         final ChunkGenerationContext chunkGenerationContext = ((IThreadedAnvilChunkStorage) context.tacs()).getGenerationContext();
         Chunk chunk = state.chunk();
         if (chunk.getStatus().isAtLeast(status)) {
-            BoundedRegionArray<AbstractChunkHolder> boundedRegionArray = holdersAround(context, chunk.getPos(), this.loadDepsRadius);
+            BoundedRegionArray<AbstractChunkHolder> boundedRegionArray = holdersAround(context, chunk.getPos(), this.loadDepsRadius, false, null);
             try (var ignored = ThreadInstrumentation.getCurrent().begin(new ChunkTaskWork(context, this, true))) {
                 return Completable.defer(() -> Completable.fromCompletionStage(
                         ChunkGenerationSteps.LOADING.get(status)
@@ -210,14 +242,13 @@ public class VanillaWorldGenerationDelegate extends NewChunkStatus {
 
             final PinnedSquare square = pinnedSquare(context.holder(), chunk);
             final BoundedRegionArray<AbstractChunkHolder> boundedRegionArray;
-            if (square != null) {
+            if (square != null && Reuse.STOCK_LOOKUP) {
                 boundedRegionArray = square.holders;
             } else {
-                boundedRegionArray = holdersAround(context, chunk.getPos(), this.genDepsRadius);
-                if (pinsStarts && Reuse.SUPPORTED && context.dependencies().length == genDeps.length
-                        && chunk.getPos().equals(context.holder().getKey())) {
-                    context.holder().setPinnedDependencyView(new PinnedSquare(chunk.getPos(), genDepsRadius, boundedRegionArray));
-                }
+                ChunkPos pos = chunk.getPos();
+                boolean remember = pinsStarts && Reuse.SUPPORTED && context.dependencies().length == genDeps.length
+                        && pos.equals(context.holder().getKey());
+                boundedRegionArray = holdersAround(context, pos, this.genDepsRadius, remember, square);
             }
 
             int radius = Math.max(0, step.blockStateWriteRadius());

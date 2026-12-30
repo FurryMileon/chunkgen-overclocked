@@ -67,6 +67,9 @@ public final class WarmSurface {
         }
     }
 
+    private static final boolean POSITIONAL_PRECIPITATION =
+            WorldgenMixins.hasForeignQuery(Biome.class, "getPrecipitation", "c2me.snow");
+
     private static final boolean PLAIN = FeatureReads.PLAIN
             && WorldgenMixins.unmodifiedExcept(name -> IGNORE_TEMPERATURE != null && name.equals(SNOW_HOOK),
                     FreezeTopLayerFeature.class, "generate")
@@ -78,7 +81,7 @@ public final class WarmSurface {
             & WorldgenMixins.unmodifiedExcept("net.caffeinemc.mods.lithium.mixin.world.chunk_ticking.spread_ice.BiomeMixin"::equals,
                     Biome.class, "canSetIce")
             & WorldgenMixins.unmodified(Biome.class, "canSetSnow", "doesNotSnow", "getTemperature",
-                    "computeTemperature", "getPrecipitation", "hasPrecipitation", "isCold", "<clinit>")
+                    "computeTemperature", "hasPrecipitation", "isCold", "<clinit>")
             & WorldgenMixins.unmodified(Biome.TemperatureModifier.class, Biome.TemperatureModifier.NONE.getClass(),
                     Biome.TemperatureModifier.FROZEN.getClass(), NoiseSampler.class, SimplexNoiseSampler.class,
                     LatticedNoiseSampler.class, CompositeNoiseSampler.class)
@@ -86,7 +89,7 @@ public final class WarmSurface {
 
     public static boolean canSkip(StructureWorldAccess level, BlockPos origin) {
         if (IGNORE_TEMPERATURE != null && (boolean) IGNORE_TEMPERATURE.get()) return false;
-        if (!PLAIN || level.getClass() != ChunkRegion.class || !(level instanceof RegionView view)
+        if (!PLAIN || POSITIONAL_PRECIPITATION || level.getClass() != ChunkRegion.class || !(level instanceof RegionView view)
                 || (origin.getClass() != BlockPos.class && origin.getClass() != BlockPos.Mutable.class)
                 || ((origin.getX() | origin.getZ()) & 15) != 0) return false;
         ChunkRegion world = (ChunkRegion) level;

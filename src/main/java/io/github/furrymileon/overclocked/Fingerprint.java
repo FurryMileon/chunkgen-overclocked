@@ -23,7 +23,7 @@ final class Fingerprint {
         Map<String, String> result = new LinkedHashMap<>();
         for (var method : node.methods) {
             ClassWriter out = new ClassWriter(0);
-            out.visit(node.version, Opcodes.ACC_PUBLIC, node.name, null, node.superName, null);
+            out.visit(Opcodes.V25, Opcodes.ACC_PUBLIC, node.name, null, node.superName, null);
             method.accept(out);
             out.visitEnd();
             result.put(method.name + method.desc, sha256(out.toByteArray()));

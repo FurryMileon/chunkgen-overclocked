@@ -53,6 +53,12 @@ class RegistryTest {
                 }, config);
     }
 
+    @Test void recompilingForANewerJvmDoesNotReplaceAnUnchangedMethod() {
+        var older = ORIGINAL.clone();
+        older[7] = (byte) V21;
+        assertEquals(Fingerprint.methods(older), Fingerprint.methods(ORIGINAL));
+    }
+
     @Test void changingOneOverloadDoesNotDisableTheOtherOrCancelTheWrongOriginal() {
         var changed = fixture(18);
         var registry = registry(VERSION, changed, false, new Properties());

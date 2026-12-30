@@ -184,8 +184,12 @@ public abstract class WorldgenNamesTask extends DefaultTask {
                                 && invoke.type().equalsString("(" + PARAMETERS)
                             || invoke.name().equalsString("unmodifiedExcept")
                                 && invoke.type().equalsString("(Ljava/util/function/Predicate;" + PARAMETERS)
-                            || invoke.name().equalsString("withForeignHooks"))) {
+                            || invoke.name().equalsString("withForeignHooks")
+                            || invoke.name().equalsString("unmodifiedOutsideQueries"))) {
                     collect(model.thisClass().asInternalName(), instructions, i, requested);
+                } else if (instructions.get(i) instanceof InvokeInstruction invoke
+                        && invoke.owner().asInternalName().equals(OWNER) && invoke.name().equalsString("hasForeignQuery")) {
+                    collect(model.thisClass().asInternalName(), instructions, i - 1, requested);
                 }
             }
         }
