@@ -14,7 +14,7 @@ Use Minecraft 26.4.1 and Java 25. Put the jar from [Releases](https://github.com
 
 Ryzen 9 7950X3D, 32 threads, `-Xmx10G`, Minecraft 26.4.1, C2ME .175 and ScalableLux .11. Each server warmed up on 25,000 chunks, then saved 100,000 in the plain world or 50,000 with a mod pack. The averages include the final save and filesystem sync, and every chunk was checked on disk.
 
-The 1.1 figures were measured with the 1.1.0 build.
+The 1.1 figures were measured with the 1.1.0 build; 1.1.1 changes compatibility only.
 
 <details>
 <summary>Numbers</summary>

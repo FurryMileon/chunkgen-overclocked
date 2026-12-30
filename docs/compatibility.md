@@ -12,6 +12,8 @@ Use Fabric for Minecraft 26.4.1 with Java 25 and C2ME .175. ScalableLux .11 is o
 - WorldWeaver 26.401.4 keeps its structure shaping and surface rules with the terrain optimizations enabled. Its jigsaw hooks receive real shape objects for the two shape operations they inspect; other structure shortcuts stay enabled. Wrappers that forward the same arguments without needing those objects can wrap the shortcut directly. BetterEnd 26.401.4 saves pillar heights one write at a time when `betterend.world-state` is enabled.
 - A foreign precipitation rule still runs at each position in the snow-and-freeze feature. The snow scan stays enabled; the whole-chunk skip only applies to unmodified precipitation.
 - Region reads and biome palettes use holder identity, so changes to a holder's `equals` or `hashCode` alone do not disable those shortcuts. Checks still reject changes to the holder methods the shortcuts rely on.
+- Decoration keeps seed adjustments and entry and exit hooks around feature placement. The scheduler keeps hooks on calls outside the optimized holder lookup. If a mod replaces the computation being optimized, that shortcut stays off.
+- Hooks that only change palette packet encoding do not disable disk packing. Changes to resizing or the palette data read by the shortcut still use the original path.
 - With a foreign holder lookup, the scheduler reuses a neighborhood only when both generation stages have all of its holders pinned. Map lookups that are needed still take the original path.
 - When a mod changes a terrain height or base-column query, `c2me.mod-calls` calls the original method every time rather than caching its result. The status lists the mod. Block, biome and shape shortcuts stay available.
 

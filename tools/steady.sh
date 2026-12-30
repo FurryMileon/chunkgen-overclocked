@@ -6,7 +6,7 @@ shift
 rig=${C2ME_RIG:?set C2ME_RIG to the C2ME test rig directory}
 stock=${OWNER_MODS:?set OWNER_MODS to the server mods directory}
 pack=${PACKS:?set PACKS to the directory containing worldgen and big}
-overclocked=${JAR:-$root/build/libs/chunkgen-overclocked-1.1.0.jar}
+overclocked=${JAR:-$root/build/libs/chunkgen-overclocked-1.1.1.jar}
 base="$root/.deps/c2me.jar,$root/.deps/scalablelux.jar,$overclocked"
 support=$(printf '%s' "$stock"/fabric-api-*.jar)
 fabrolia=${FABROLIA_JAR:-$(printf '%s' "$stock"/fabrolia-*.jar)}

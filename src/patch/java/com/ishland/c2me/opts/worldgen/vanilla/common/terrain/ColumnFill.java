@@ -62,7 +62,8 @@ public final class ColumnFill {
             & WorldgenMixins.unmodified(PalettedContainer.class, "swap", "swapUnsafe", "lock", "unlock")
             & WorldgenMixins.unmodified(BlockState.class, "isAir", "hasRandomTicks", "getFluidState")
             & WorldgenMixins.unmodified(FluidState.class, "isEmpty", "hasRandomTicks")
-            & WorldgenMixins.unmodified(PalettedContainer.Data.class, ArrayPalette.class, PackedIntegerArray.class)
+            & WorldgenMixins.unmodified(PalettedContainer.Data.class, "storage", "palette")
+            & WorldgenMixins.unmodified(ArrayPalette.class, PackedIntegerArray.class)
             & WorldgenMixins.unmodified(PaletteProvider.class.getNestMembers())
             & WorldgenMixins.unmodified(CarvingMask.class, "getColumn", "getIndexXz", "getBottomY", "getTopY")
             & WorldgenMixins.unmodified(CarvingMask.Column.class, "get");

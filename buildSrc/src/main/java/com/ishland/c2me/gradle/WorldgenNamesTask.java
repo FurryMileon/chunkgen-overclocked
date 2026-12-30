@@ -182,12 +182,13 @@ public abstract class WorldgenNamesTask extends DefaultTask {
             for (int i = 0; i < instructions.size(); i++) {
                 if (instructions.get(i) instanceof InvokeInstruction invoke && invoke.owner().asInternalName().equals(OWNER)
                         && ((invoke.name().equalsString("unmodified") || invoke.name().equalsString("onlyWrapped")
-                                || invoke.name().equalsString("unmodifiedForCaching"))
+                                || invoke.name().equalsString("unmodifiedForCaching") || invoke.name().equalsString("unmodifiedEnclosing"))
                                 && invoke.type().equalsString("(" + PARAMETERS)
                             || invoke.name().equalsString("unmodifiedExcept")
                                 && invoke.type().equalsString("(Ljava/util/function/Predicate;" + PARAMETERS)
                             || invoke.name().equalsString("withForeignHooks")
                             || invoke.name().equalsString("forwardsOperationChain")
+                            || invoke.name().equalsString("forwardsLocalOperation")
                             || invoke.name().equalsString("unmodifiedOutsideQueries"))) {
                     collect(model.thisClass().asInternalName(), instructions, i, requested);
                 } else if (instructions.get(i) instanceof InvokeInstruction invoke

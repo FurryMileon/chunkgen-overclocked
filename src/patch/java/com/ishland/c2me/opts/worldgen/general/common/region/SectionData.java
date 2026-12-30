@@ -36,7 +36,8 @@ import net.minecraft.world.chunk.SingularPalette;
 
 public final class SectionData {
     private SectionData() {}
-    private static final boolean PLAIN = WorldgenMixins.unmodified(PalettedContainer.Data.class, Palette.class, PaletteStorage.class)
+    private static final boolean PLAIN = WorldgenMixins.unmodified(PalettedContainer.Data.class, "storage", "palette")
+            & WorldgenMixins.unmodified(Palette.class, PaletteStorage.class)
             && WorldgenMixins.unmodified(PaletteProvider.class.getNestMembers());
 
     static final Class<?> LITHIUM_HASH = lithiumHash();

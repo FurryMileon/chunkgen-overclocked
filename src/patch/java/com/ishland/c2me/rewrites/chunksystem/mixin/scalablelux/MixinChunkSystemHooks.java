@@ -31,6 +31,7 @@ import net.minecraft.world.chunk.Palette;
 import net.minecraft.world.chunk.PaletteProvider;
 import net.minecraft.world.chunk.PalettedContainer;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -38,14 +39,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "ca.spottedleaf.starlight.common.integration.v0.ChunkSystemHooks")
 public class MixinChunkSystemHooks {
 
+    @Unique
+    private static final boolean c2me$plainSourceStorage =
+            WorldgenMixins.unmodified(PalettedContainer.Data.class, "storage", "palette")
+            & WorldgenMixins.unmodified(Palette.class, PaletteStorage.class, ArrayPalette.class, PackedIntegerArray.class);
+
     @Inject(method = {"canScanBlockSources", "canScanSkySources"}, at = @At("HEAD"),
             cancellable = true, require = 0, remap = false)
     private static void c2me$plainSources(CallbackInfoReturnable<Boolean> cir) {
-        cir.setReturnValue(WorldgenMixins.unmodified(ChunkSection.class, "getBlockState", "isEmpty")
+        cir.setReturnValue(c2me$plainSourceStorage
+                & WorldgenMixins.unmodified(ChunkSection.class, "getBlockState", "isEmpty")
                 & WorldgenMixins.unmodified(PalettedContainer.class, "get")
                 & WorldgenMixins.unmodified(PaletteProvider.class.getNestMembers())
-                & WorldgenMixins.unmodified(PalettedContainer.Data.class, Palette.class, PaletteStorage.class,
-                        ArrayPalette.class, PackedIntegerArray.class)
                 & WorldgenMixins.unmodified(BlockState.class, "getLuminance", "getOpacity", "isOpaque",
                         "hasSidedTransparency", "getCullingFace"));
     }

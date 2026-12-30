@@ -21,6 +21,7 @@
 
 package com.ishland.c2me.base.common.util;
 
+import io.github.furrymileon.overclocked.MethodFootprint;
 import io.github.furrymileon.overclocked.Suspensions;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -48,12 +49,14 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 
 public final class WorldgenMixins {
-    private static final String EVERYTHING = "*";
+    private static final String EVERYTHING = MethodFootprint.UNKNOWN;
+    private static final Set<String> EQUALITY = Set.of("equals", "hashCode");
     private static final Logger LOGGER = LoggerFactory.getLogger("C2ME Worldgen");
     private static final String NAMES = "c2me-worldgen-names.tsv";
 
-    private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast) {}
-    private enum Scope { ALL, BODY, FAST, CACHE }
+    private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast,
+                           Map<String, Set<String>> replacements) {}
+    private enum Scope { ALL, BODY, FAST, CACHE, ENCLOSING }
 
     private static final ClassValue<Changes> CHANGES = new ClassValue<>() {
         @Override
@@ -81,12 +84,15 @@ public final class WorldgenMixins {
     }
 
     public static boolean unmodifiedIncludingAdditions(Class<?> type, String group) {
-        if (!check(type, WorldgenMixins::allowed, null, Scope.ALL, Set.of(), group)) return false;
+        return check(type, WorldgenMixins::allowed, null, Scope.ALL, Set.of(), group) && unmodifiedAdditions(type, false);
+    }
+
+    private static boolean unmodifiedAdditions(Class<?> type, boolean identity) {
         for (Method method : type.getDeclaredMethods()) {
             MixinMerged origin = method.getDeclaredAnnotation(MixinMerged.class);
             if (origin == null) continue;
             String name = MixinObserver.mergedOrigin(origin);
-            if (allowed(name)) continue;
+            if (allowed(name) || identity && MethodFootprint.objectEquality(method)) continue;
             if (name.equals("de.ambertation.wover.structure.mixin.BeardifierMixin")
                     && method.getName().endsWith("$wover_addSdfGround")
                     && io.github.furrymileon.overclocked.Overclocked.enabled("wover.structure")) continue;
@@ -138,6 +144,19 @@ public final class WorldgenMixins {
         return check(type, WorldgenMixins::allowed, Scope.ALL, method, methods, group);
     }
 
+    public static boolean unmodifiedEnclosing(Class<?> type, String method, String... methods) {
+        return unmodifiedEnclosing(type, method, methods, null);
+    }
+
+    public static boolean unmodifiedEnclosing(Class<?> type, String method, String[] methods, String group) {
+        if (!check(type, WorldgenMixins::allowed, Scope.ENCLOSING, method, methods, group)) return false;
+        if (group != null) {
+            foreignQuery(type, method, group, io.github.furrymileon.overclocked.OperationHooks::foreign);
+            for (String other : methods) foreignQuery(type, other, group, io.github.furrymileon.overclocked.OperationHooks::foreign);
+        }
+        return true;
+    }
+
     // The original query still runs on every call when its result cannot be reused.
     public static boolean unmodifiedForCaching(Class<?> type, String method, String... methods) {
         return unmodifiedForCaching(type, method, methods, null);
@@ -172,7 +191,16 @@ public final class WorldgenMixins {
     }
 
     public static boolean unmodifiedForIdentityReads(Class<?> type, String group) {
-        return check(type, WorldgenMixins::allowed, null, Scope.ALL, Set.of("equals", "hashCode"), group);
+        return unmodifiedForIdentityReads(type, false, group);
+    }
+
+    public static boolean unmodifiedForIdentityReads(Class<?> type, boolean includeAdditions) {
+        return unmodifiedForIdentityReads(type, includeAdditions, null);
+    }
+
+    public static boolean unmodifiedForIdentityReads(Class<?> type, boolean includeAdditions, String group) {
+        return check(type, WorldgenMixins::allowed, null, Scope.ALL, EQUALITY, group)
+                && (!includeAdditions || unmodifiedAdditions(type, true));
     }
 
     public static boolean hasForeignQuery(Class<?> type, String method, String group) {
@@ -193,14 +221,24 @@ public final class WorldgenMixins {
     }
 
     public static boolean forwardsOperationChain(String site, String group, Class<?> type, String method) {
+        return forwardsOperationChain(site, group, type, method, false);
+    }
+
+    public static boolean forwardsLocalOperation(String site, String group, Class<?> type, String method) {
+        return forwardsOperationChain(site, group, type, method, true);
+    }
+
+    private static boolean forwardsOperationChain(String site, String group, Class<?> type, String method, boolean requireSite) {
         var observed = MixinObserver.get(type);
         var plan = observed == null ? null : observed.operations().get(site);
         if (plan != null && plan.mode() == io.github.furrymileon.overclocked.OperationHooks.Mode.REPLACES) {
             io.github.furrymileon.overclocked.Suspensions.record(group, plan.reason());
             return false;
         }
-        foreignQuery(type, method, group, io.github.furrymileon.overclocked.OperationHooks::foreign);
-        return plan != null && plan.mode() == io.github.furrymileon.overclocked.OperationHooks.Mode.FORWARD;
+        boolean forwards = plan != null && plan.mode() == io.github.furrymileon.overclocked.OperationHooks.Mode.FORWARD;
+        if (requireSite && !forwards) unmodified(type, method, new String[0], group);
+        else foreignQuery(type, method, group, io.github.furrymileon.overclocked.OperationHooks::foreign);
+        return forwards;
     }
 
     public static boolean unmodifiedFastPath(Class<?> type) {
@@ -279,16 +317,12 @@ public final class WorldgenMixins {
             case ALL, CACHE -> changes.methods();
             case BODY -> changes.bodies();
             case FAST -> changes.fast();
+            case ENCLOSING -> changes.replacements();
         };
         for (var entry : selected.entrySet()) {
             final String mixin = entry.getKey();
             if (trusted.test(mixin) && (names == null || !entry.getValue().contains(EVERYTHING) || allowed(mixin))) continue;
-            final Set<String> changed = new TreeSet<>(entry.getValue());
-            if (!changed.contains(EVERYTHING)) {
-                if (names != null) changed.retainAll(names);
-                changed.removeAll(excluded);
-            }
-            changed.removeAll(harmless(mixin));
+            final Set<String> changed = MethodFootprint.conflicts(entry.getValue(), names, excluded, harmless(mixin));
             if (changed.isEmpty()) continue;
             unmodified = false;
             if (group != null) {
@@ -326,10 +360,10 @@ public final class WorldgenMixins {
                 }
             }
             if (observed != null) addedDefaults(type, observed, original, changes, bodies, fast);
-            return new Changes(changes, bodies, fast);
+            return new Changes(changes, bodies, fast, observed == null ? changes : observed.replacements());
         } catch (LinkageError | TypeNotPresentException unavailable) {
             final Map<String, Set<String>> everything = Map.of(type.getName(), Set.of(EVERYTHING));
-            return new Changes(everything, everything, everything);
+            return new Changes(everything, everything, everything, everything);
         }
     }
 
