@@ -54,6 +54,7 @@ public abstract class MixinSurfaceSampler {
         this.c2me$columns = columns;
         try {
             original.call(chunk, sampler, carving);
+            if (columns != null) columns.finish();
         } finally {
             this.c2me$columns = null;
         }

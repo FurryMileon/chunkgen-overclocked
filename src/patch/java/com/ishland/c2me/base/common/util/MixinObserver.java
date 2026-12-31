@@ -52,9 +52,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class MixinObserver implements IExtension {
     record Observed(Map<String, Set<String>> changed, Map<String, Set<String>> inside, Map<String, Set<String>> fast,
                     Set<String> replaced, Set<String> interfaces, Map<String, OperationHooks.Plan> operations,
-                    Set<String> validatingWriters) {}
+                    Set<String> validatingWriters, Set<String> sectionWatchers) {}
 
     private static final String PALETTE_PACKAGE = "net/minecraft/world/level/chunk/";
+    private static final String SECTION = PALETTE_PACKAGE + "LevelChunkSection";
     private static final String PALETTE_WRITE = "write(Lnet/minecraft/network/FriendlyByteBuf;Lnet/minecraft/core/IdMap;)V";
     private static final String ID_LOOKUP = "Lnet/minecraft/core/IdMap;getId(Ljava/lang/Object;)I";
 
@@ -139,6 +140,9 @@ public final class MixinObserver implements IExtension {
 
         final Map<String, Set<String>> kept = ForeignHooks.weave(node, merged);
         final Map<String, List<MethodNode>> callers = callers(node, merged.keySet(), original.synthetic());
+        // Every block and biome of a section has a palette entry, so its getters never return null.
+        final Set<String> inert = ForeignHooks.inert(node, merged, node.name.equals(SECTION));
+        callers.keySet().removeAll(inert);
         final Map<String, Set<String>> changed = new HashMap<>();
         final Map<String, Set<String>> inside = new HashMap<>();
         final Map<String, Set<String>> fast = new HashMap<>();
@@ -153,7 +157,7 @@ public final class MixinObserver implements IExtension {
         for (MethodNode method : node.methods) {
             final String key = method.name + method.desc;
             final String mixin = merged.get(key);
-            if (mixin == null) continue;
+            if (mixin == null || inert.contains(key)) continue;
             final Boolean synthetic = original.synthetic().get(key);
             if (synthetic != null || Annotations.getVisible(method, Overwrite.class) != null) {
                 replaced.add(key);
@@ -169,7 +173,8 @@ public final class MixinObserver implements IExtension {
         final Set<String> interfaces = new HashSet<>(original.interfaces().size() * 2);
         for (String type : original.interfaces()) interfaces.add(type.replace('/', '.'));
         OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, fast, replaced, interfaces,
-                OperationHooks.inspect(node, merged), validatingWriters(node, merged, original.paletteCalls())));
+                OperationHooks.inspect(node, merged), validatingWriters(node, merged, original.paletteCalls()),
+                node.name.equals(SECTION) ? ForeignHooks.watchers(node, merged, "setBlockState", "recalcBlockCounts") : Set.of()));
     }
 
     private static Set<String> validatingWriters(ClassNode node, Map<String, String> merged, List<String> original) {

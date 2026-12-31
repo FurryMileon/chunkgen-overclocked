@@ -68,7 +68,7 @@ final class RockSpans {
             & WorldgenMixins.unmodified(BlockState.class, "hasRandomTicks", "getOpacity", "getLuminance", "hasSidedTransparency")
             & WorldgenMixins.unmodified(ChunkLightProvider.class, "needsLightUpdate")
             & WorldgenMixins.unmodified(PillarBlock.class, "getRegistryEntry")
-            & SectionWrites.SUPPORTED
+            & SectionWrites.SUPPORTED & !SectionWrites.WATCHED
             & WorldgenMixins.unmodified(PalettedContainer.class, "swap", "swapUnsafe", "fillUnsafe", "onResize", "getCompatibleData");
 
     private BlockState source;

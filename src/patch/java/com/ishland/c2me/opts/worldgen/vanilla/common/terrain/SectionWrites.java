@@ -37,8 +37,18 @@ public final class SectionWrites {
 
     private record Tracking(MethodHandle flags, MethodHandle listener, MethodHandle counts, int randomMask) {}
     private static final Tracking TRACKING = tracking();
-    public static final boolean SUPPORTED = WorldgenMixins.unmodifiedExcept(SectionWrites::counterMixin,
-            ChunkSection.class, "setBlockState");
+    // It hands the section to its own code, so bytecode alone cannot show that it changes no blocks.
+    private static final String WATCHER = "dev.tr7zw.entityculling.mixin.LevelChunkSectionMixin";
+    /** Another mod follows the writes, so filled sections are recounted for it. */
+    public static final boolean WATCHED = WorldgenMixins.watchesSections(WATCHER);
+    public static final boolean SUPPORTED = WorldgenMixins.unmodifiedExcept(SectionWrites::trusted,
+            ChunkSection.class, "setBlockState")
+            & (!WATCHED || WorldgenMixins.unmodifiedExcept(SectionWrites::trusted, ChunkSection.class, "calculateCounts"));
+
+    private static boolean trusted(String name) {
+        return counterMixin(name) || WATCHED && name.equals(WATCHER)
+                || name.equals("io.github.furrymileon.overclocked.mixin.gpu.SectionCountsMixin");
+    }
 
     private static boolean counterMixin(String name) {
         return TRACKING != null && switch (name) {

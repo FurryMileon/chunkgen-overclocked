@@ -189,6 +189,12 @@ public final class ColumnFill {
         }
     }
 
+    /** Vanilla recounts a section whose blocks were replaced. Mods that follow single writes listen to that too. */
+    public void finish() {
+        if (!SectionWrites.WATCHED) return;
+        for (ChunkSection section : this.sections) section.calculateCounts();
+    }
+
     private void place(int x, int z, int bottom, int top, BlockState state) {
         for (int y = top; y >= bottom; ) {
             ChunkSection section = this.sections[(y >> 4) - this.bottomSection];

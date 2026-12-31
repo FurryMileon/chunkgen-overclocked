@@ -65,9 +65,10 @@ public final class FeatureReads {
             "isSolid", "is", "isIn")
             & WorldgenMixins.unmodified(Block.class, "getRegistryEntry", "getDefaultState")
             & WorldgenMixins.unmodified(BlockPos.class, BlockPos.Mutable.class, ChunkSectionPos.class, Vec3i.class,
-            Direction.class, PackedIntegerArray.class, EmptyPaletteStorage.class, SingularPalette.class,
+            PackedIntegerArray.class, EmptyPaletteStorage.class, SingularPalette.class,
             ArrayPalette.class, BiMapPalette.class, IdListPalette.class, Int2ObjectBiMap.class, AirBlock.class,
             RegistryEntry.Direct.class)
+            & WorldgenMixins.unmodifiedOutsideQueries(Direction.class, "getFacing")
             & WorldgenMixins.unmodifiedForIdentityReads(RegistryEntry.Reference.class);
 
     private static volatile Class<?> lastPlainProvider;

@@ -94,6 +94,12 @@ public final class WorldgenMixins {
         return CHANGES.get(type).methods().containsKey(mixin);
     }
 
+    /** Whether the mixin listens to single writes and to recounts of a section, and can cancel neither. */
+    public static boolean watchesSections(String mixin) {
+        MixinObserver.Observed observed = MixinObserver.get(ChunkSection.class);
+        return observed != null && observed.sectionWatchers().contains(mixin);
+    }
+
     public static boolean unmodified(Class<?>... types) {
         return unmodified(types, null);
     }

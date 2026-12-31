@@ -48,8 +48,8 @@ public final class VeinSpread {
             & WorldgenMixins.unmodified(BlockState.class, "isAir", "is", "isIn", "isReplaceable", "getFluidState",
             "getBlock", "isSideSolidFullSquare", "isSideSolid", "getSidesShape")
             & WorldgenMixins.unmodified(FluidState.class, "isStill", "isEmpty", "isEqualAndStill")
-            & WorldgenMixins.unmodified(MultifaceGrower.GrowPos.class, Direction.class,
-            MultifaceGrower.GrowType.class, MultifaceGrower.GrowType.SAME_POSITION.getClass(),
+            & WorldgenMixins.unmodifiedOutsideQueries(Direction.class, "getFacing")
+            & WorldgenMixins.unmodified(MultifaceGrower.GrowPos.class, MultifaceGrower.GrowType.class, MultifaceGrower.GrowType.SAME_POSITION.getClass(),
             MultifaceGrower.GrowType.SAME_PLANE.getClass(), MultifaceGrower.GrowType.WRAP_AROUND.getClass())
             & plainVeinChecker();
 

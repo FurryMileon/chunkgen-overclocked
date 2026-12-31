@@ -1,5 +1,6 @@
 package io.github.furrymileon.overclocked;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -189,6 +190,136 @@ public class ForeignHooksTest {
             return result;
         }
     }
+
+    @Test void aHandlerBeforeAnExceptionIsInertUnlessItCanReplaceIt() {
+        for (var shape : List.of("concurrent use", "cancels", "observes", "normal path")) {
+            boolean cancels = !shape.equals("observes");
+            var fixture = new Fixture("run");
+            var handler = fixture.foreign("handler$guard", "(I" + CALLBACK + ")V");
+            if (cancels) fixture.setResult(handler, 1, 4);
+            handler.visitInsn(RETURN);
+            var normal = new LabelNode();
+            fixture.target.visitVarInsn(ILOAD, 0);
+            fixture.target.visitJumpInsn(IFNE, normal.getLabel());
+            if (cancels) fixture.callback(fixture.target, 2, true);
+            fixture.target.visitVarInsn(ILOAD, 1);
+            if (cancels) fixture.target.visitVarInsn(ALOAD, 2);
+            else fixture.target.visitInsn(ACONST_NULL);
+            fixture.call(fixture.target, handler);
+            if (cancels) fixture.finishCallback(fixture.target, 2);
+            if (shape.equals("concurrent use")) {
+                fixture.target.visitLdcInsn("run");
+                fixture.target.visitInsn(ACONST_NULL);
+                fixture.target.visitMethodInsn(INVOKESTATIC, "net/minecraft/util/ThreadingDetector", "makeThreadingException",
+                        "(Ljava/lang/String;Ljava/lang/Thread;)Lnet/minecraft/ReportedException;", false);
+                fixture.target.visitInsn(ATHROW);
+            } else if (!shape.equals("normal path")) {
+                fixture.target.visitMethodInsn(INVOKESTATIC, TEST, "failure", "()Ljava/lang/RuntimeException;", false);
+                fixture.target.visitInsn(ATHROW);
+            }
+            fixture.target.visitLabel(normal.getLabel());
+            fixture.target.visitVarInsn(ILOAD, 1);
+            fixture.target.visitInsn(IRETURN);
+            boolean inert = shape.equals("concurrent use") || shape.equals("observes");
+            assertEquals(inert ? java.util.Set.of(handler.name + handler.desc) : java.util.Set.of(),
+                    ForeignHooks.inert(fixture.owner, fixture.merged, false), shape);
+        }
+    }
+
+    @Test void aWrapperIsInertOnlyWhenItReturnsTheOriginalResult() throws Exception {
+        var node = new ClassNode();
+        new ClassReader(Wrappers.class.getName()).accept(node, 0);
+        var accepted = new HashMap<String, List<Boolean>>();
+        for (var method : node.methods) {
+            if (method.name.startsWith("wrapMethod$")) accepted.put(method.name.substring(11), List.of(
+                    OperationHooks.returnsOriginal(method, false), OperationHooks.returnsOriginal(method, true)));
+        }
+        assertEquals(Map.of("forwards", List.of(true, true), "guardsFailure", List.of(false, true),
+                "rescues", List.of(false, true),
+                "changesResult", List.of(false, false), "changesArgument", List.of(false, false),
+                "actsFirst", List.of(false, false), "actsAfter", List.of(false, false),
+                "decides", List.of(false, false)), accepted);
+        var merged = Map.of("wrapMethod$guardsFailure(ILcom/llamalad7/mixinextras/injector/wrapoperation/Operation;)Ljava/lang/String;",
+                "example.ForeignMixin");
+        assertEquals(merged.keySet(), ForeignHooks.inert(node, merged, true));
+        assertEquals(java.util.Set.of(), ForeignHooks.inert(node, merged, false));
+    }
+
+    static final class Wrappers {
+        static int wrapMethod$forwards(String text, long at, Operation<Integer> original) {
+            return original.call(text, at);
+        }
+
+        static String wrapMethod$guardsFailure(int id, Operation<String> original) {
+            String result;
+            try {
+                result = original.call(id);
+            } catch (NullPointerException | IllegalStateException e) {
+                if (Thread.currentThread().isDaemon()) return "";
+                throw e;
+            }
+            if (result == null && Thread.currentThread().isDaemon()) return "";
+            return result;
+        }
+
+        static int wrapMethod$rescues(int id, Operation<Integer> original) {
+            try {
+                return original.call(id);
+            } catch (IllegalStateException e) {
+                return 0;
+            }
+        }
+
+        static int wrapMethod$changesResult(int id, Operation<Integer> original) {
+            return original.call(id) + 1;
+        }
+
+        static int wrapMethod$changesArgument(int id, Operation<Integer> original) {
+            return original.call(id + 1);
+        }
+
+        static int wrapMethod$actsFirst(int id, Operation<Integer> original) {
+            note("first", id);
+            return original.call(id);
+        }
+
+        static int wrapMethod$actsAfter(int id, Operation<Integer> original) {
+            int result = original.call(id);
+            note("after", id);
+            return result;
+        }
+
+        static int wrapMethod$decides(int id, Operation<Integer> original) {
+            return id == 0 ? 0 : original.call(id);
+        }
+    }
+
+    @Test void aWriteWatcherAlsoNeedsToHearAboutReplacedContent() {
+        String single = "(I" + CALLBACK + ")V", whole = "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V";
+        for (var shape : List.of("both", "single", "callback", "local")) {
+            var fixture = new Fixture("set");
+            var recount = fixture.add("recount", "()V");
+            var write = fixture.foreign("handler$write", shape.equals("local") ? "(I" + CALLBACK + "I)V" : single);
+            var replace = fixture.foreign("handler$replace", whole);
+            if (shape.equals("callback")) fixture.callback(fixture.target, 2, true);
+            fixture.target.visitVarInsn(ILOAD, 1);
+            if (shape.equals("callback")) fixture.target.visitVarInsn(ALOAD, 2);
+            else fixture.target.visitInsn(ACONST_NULL);
+            if (shape.equals("local")) fixture.target.visitVarInsn(ILOAD, 1);
+            fixture.call(fixture.target, write);
+            fixture.target.visitInsn(ICONST_0);
+            fixture.target.visitInsn(IRETURN);
+            if (!shape.equals("single")) {
+                recount.visitInsn(ACONST_NULL);
+                fixture.call(recount, replace);
+            }
+            recount.visitInsn(RETURN);
+            assertEquals(shape.equals("both") ? java.util.Set.of("example.ForeignMixin") : java.util.Set.of(),
+                    ForeignHooks.watchers(fixture.owner, fixture.merged, "set", "recount"), shape);
+        }
+    }
+
+    public static RuntimeException failure() { return new IllegalStateException(); }
 
     private static final class Fixture {
         final ClassNode owner = new ClassNode();

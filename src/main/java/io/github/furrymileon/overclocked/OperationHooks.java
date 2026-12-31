@@ -217,7 +217,27 @@ public final class OperationHooks {
         }
         if (loads == 0) return Mode.REPLACES;
         if (loads != 1 || call < 0 || begin >= call || !method.tryCatchBlocks.isEmpty()) return Mode.NATIVE;
-        int p = begin + 1;
+        Mode passed = arguments(code, begin + 1, call, args, operation, first);
+        if (passed != Mode.FORWARD) return passed;
+        if (returnsWithout(method, code.get(call))) return Mode.REPLACES;
+        int argSlots = (Type.getArgumentsAndReturnSizes(method.desc) >> 2) - 1 + first;
+        for (int i = 0; i < code.size(); i++) {
+            if (i >= begin && i <= call) continue;
+            if (code.get(i) instanceof VarInsnNode v && v.var < argSlots) {
+                if (v.getOpcode() == ALOAD || v.getOpcode() >= ISTORE && v.getOpcode() <= ASTORE) return Mode.NATIVE;
+            }
+            if (code.get(i) instanceof IincInsnNode inc && inc.var < argSlots) return Mode.NATIVE;
+        }
+        if (lazyResult) {
+            int tail = call + 1;
+            if (tail < code.size() && code.get(tail).getOpcode() == CHECKCAST) tail++;
+            if (tail + 1 != code.size() || code.get(tail).getOpcode() != ARETURN) return Mode.NATIVE;
+        }
+        return Mode.FORWARD;
+    }
+
+    /** Whether the operation gets exactly the arguments of the handler. */
+    private static Mode arguments(List<AbstractInsnNode> code, int p, int call, Type[] args, int operation, int first) {
         if (p + 1 >= call || !integer(code.get(p++), operation)
                 || !(code.get(p++) instanceof TypeInsnNode arr) || arr.getOpcode() != ANEWARRAY || !arr.desc.equals("java/lang/Object")) {
             return Mode.NATIVE;
@@ -238,22 +258,57 @@ public final class OperationHooks {
             if (p >= call || code.get(p++).getOpcode() != AASTORE) return Mode.NATIVE;
             slot += args[arg].getSize();
         }
-        if (p != call) return Mode.NATIVE;
-        if (returnsWithout(method, code.get(call))) return Mode.REPLACES;
-        int argSlots = (Type.getArgumentsAndReturnSizes(method.desc) >> 2) - 1 + first;
-        for (int i = 0; i < code.size(); i++) {
-            if (i >= begin && i <= call) continue;
-            if (code.get(i) instanceof VarInsnNode v && v.var < argSlots) {
-                if (v.getOpcode() == ALOAD || v.getOpcode() >= ISTORE && v.getOpcode() <= ASTORE) return Mode.NATIVE;
+        return p == call ? Mode.FORWARD : Mode.NATIVE;
+    }
+
+    /**
+     * Whether a method wrapper calls the original first and returns its result untouched. With {@code nonNull} it may
+     * also replace an exception or a null result, because the original has neither.
+     */
+    static boolean returnsOriginal(MethodNode method, boolean nonNull) {
+        Type[] args = Type.getArgumentTypes(method.desc);
+        Type result = Type.getReturnType(method.desc);
+        int operation = args.length - 1;
+        if (operation < 0 || !args[operation].equals(OPERATION) || result.getSort() == Type.VOID
+                || (method.access & ACC_SYNCHRONIZED) != 0 || !nonNull && !method.tryCatchBlocks.isEmpty()) return false;
+        int first = (method.access & ACC_STATIC) == 0 ? 1 : 0, opSlot = first;
+        for (int arg = 0; arg < operation; arg++) opSlot += args[arg].getSize();
+        var code = new ArrayList<AbstractInsnNode>();
+        int call = -1;
+        for (var i : method.instructions) {
+            if (i.getOpcode() < 0) continue;
+            if (call < 0 && i instanceof MethodInsnNode m && OP.equals(m.owner) && m.name.equals("call")) call = code.size();
+            code.add(i);
+        }
+        if (call < 0 || !variable(code.getFirst(), ALOAD, opSlot)
+                || arguments(code, 1, call, args, operation, first) != Mode.FORWARD) return false;
+        int kept = -1;
+        var i = ForeignHooks.executable(code.get(call).getNext());
+        for (int steps = code.size(); i != null && steps > 0; steps--) {
+            if (i.getOpcode() == GOTO) {
+                i = ForeignHooks.executable(((JumpInsnNode) i).label);
+                continue;
             }
-            if (code.get(i) instanceof IincInsnNode inc && inc.var < argSlots) return Mode.NATIVE;
+            var next = ForeignHooks.executable(i.getNext());
+            if (kept < 0) {
+                if (i.getOpcode() == result.getOpcode(IRETURN)) return true;
+                if (i instanceof VarInsnNode store && store.getOpcode() == result.getOpcode(ISTORE)) kept = store.var;
+                else if (i.getOpcode() != CHECKCAST && !unboxes(i, result)) return false;
+            } else {
+                if (!variable(i, result.getOpcode(ILOAD), kept) || next == null) return false;
+                if (next.getOpcode() == result.getOpcode(IRETURN)) return true;
+                if (!nonNull || next.getOpcode() != IFNONNULL && next.getOpcode() != IFNULL) return false;
+                next = ForeignHooks.executable(next.getOpcode() == IFNONNULL ? ((JumpInsnNode) next).label : next.getNext());
+            }
+            i = next;
         }
-        if (lazyResult) {
-            int tail = call + 1;
-            if (tail < code.size() && code.get(tail).getOpcode() == CHECKCAST) tail++;
-            if (tail + 1 != code.size() || code.get(tail).getOpcode() != ARETURN) return Mode.NATIVE;
-        }
-        return Mode.FORWARD;
+        return false;
+    }
+
+    private static boolean unboxes(AbstractInsnNode i, Type result) {
+        return result.getSort() < Type.ARRAY && i instanceof MethodInsnNode m && m.getOpcode() == INVOKEVIRTUAL
+                && m.owner.startsWith("java/lang/") && m.name.equals(result.getClassName() + "Value")
+                && m.desc.equals("()" + result.getDescriptor());
     }
 
     private static boolean returnsWithout(MethodNode method, AbstractInsnNode operation) {

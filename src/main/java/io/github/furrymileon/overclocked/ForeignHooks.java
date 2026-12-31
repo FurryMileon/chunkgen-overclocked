@@ -37,6 +37,7 @@ public final class ForeignHooks {
     public @interface Cut {}
 
     private static final String CALLBACK = "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable";
+    private static final String VOID_CALLBACK = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
 
     private static final Set<String> VALIDATION_EXCEPTIONS = Set.of("java/lang/RuntimeException",
             "java/lang/IllegalArgumentException", "java/lang/IllegalStateException");
@@ -76,7 +77,7 @@ public final class ForeignHooks {
                 && throwsValidation(method, code, destination, end);
     }
 
-    private static AbstractInsnNode executable(AbstractInsnNode instruction) {
+    static AbstractInsnNode executable(AbstractInsnNode instruction) {
         while (instruction != null && instruction.getOpcode() < 0) instruction = instruction.getNext();
         return instruction;
     }
@@ -121,6 +122,112 @@ public final class ForeignHooks {
                 || instruction instanceof LdcInsnNode constant && constant.cst instanceof Integer;
     }
 
+    /**
+     * Handlers of other mods that world generation cannot notice: they run only where the original method was about
+     * to throw, or they return its result as it is. {@code nonNull} is for classes whose methods neither return null
+     * nor throw during generation.
+     */
+    public static Set<String> inert(ClassNode owner, Map<String, String> merged, boolean nonNull) {
+        Set<String> result = new HashSet<>();
+        Set<String> live = new HashSet<>();
+        for (var method : owner.methods) {
+            if (foreign(merged.get(key(method))) && method.name.startsWith("wrapMethod$")
+                    && OperationHooks.returnsOriginal(method, nonNull)) result.add(key(method));
+            for (var instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && owner.name.equals(call.owner) && call.name.startsWith("handler$")
+                        && foreign(merged.get(key(call)))) {
+                    (throwsAfter(method, call) ? result : live).add(key(call));
+                } else if (instruction instanceof InvokeDynamicInsnNode dynamic) {
+                    for (Object arg : dynamic.bsmArgs) {
+                        if (arg instanceof Handle handle && owner.name.equals(handle.getOwner())) live.add(handle.getName() + handle.getDesc());
+                    }
+                }
+            }
+        }
+        result.removeAll(live);
+        return result;
+    }
+
+    private static boolean foreign(String origin) {
+        return origin != null && OperationHooks.foreign(origin);
+    }
+
+    private static boolean throwsAfter(MethodNode method, MethodInsnNode handler) {
+        if (!method.tryCatchBlocks.isEmpty()) return false;
+        var next = executable(handler.getNext());
+        if (next != null && next.getOpcode() == ALOAD && executable(next.getNext()) instanceof MethodInsnNode test
+                && (test.owner.equals(CALLBACK) || test.owner.equals(VOID_CALLBACK)) && test.name.equals("isCancelled")
+                && executable(test.getNext()) instanceof JumpInsnNode skip && skip.getOpcode() == IFEQ) {
+            // It may replace the exception with a result. Only concurrent use is an error that generation never makes.
+            boolean concurrent = false;
+            for (var i = executable(skip.label); i != null; i = executable(i.getNext())) {
+                if (i.getOpcode() == ATHROW) return concurrent;
+                if (i instanceof JumpInsnNode || i.getOpcode() >= TABLESWITCH && i.getOpcode() <= RETURN) return false;
+                concurrent |= i instanceof MethodInsnNode call && call.owner.equals("net/minecraft/util/ThreadingDetector")
+                        && call.name.equals("makeThreadingException");
+            }
+            return false;
+        }
+        Set<AbstractInsnNode> seen = new HashSet<>();
+        var work = new ArrayList<AbstractInsnNode>();
+        work.add(next);
+        boolean thrown = false;
+        while (!work.isEmpty()) {
+            var i = work.removeLast();
+            if (i == null) return false;
+            if (!seen.add(i)) continue;
+            int op = i.getOpcode();
+            if (op >= IRETURN && op <= RETURN || op == TABLESWITCH || op == LOOKUPSWITCH) return false;
+            if (op == ATHROW) {
+                thrown = true;
+                continue;
+            }
+            if (i instanceof JumpInsnNode jump) work.add(executable(jump.label));
+            if (op != GOTO) work.add(executable(i.getNext()));
+        }
+        return thrown;
+    }
+
+    /**
+     * Mixins of other mods that hear about single writes and whole replacements alike, without a result or a way to
+     * cancel. What they do with the section itself is not checked here.
+     */
+    public static Set<String> watchers(ClassNode owner, Map<String, String> merged, String written, String replaced) {
+        Set<String> single = new HashSet<>(), whole = new HashSet<>(), other = new HashSet<>();
+        for (var method : owner.methods) {
+            String name = method.name;
+            int wrapped = name.indexOf("$mixinextras$wrapped$");
+            if (wrapped >= 0) name = name.substring(0, wrapped);
+            boolean write = name.equals(written);
+            if (!write && !name.equals(replaced)) continue;
+            String own = merged.get(key(method));
+            if (own != null) other.add(own);
+            for (var instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && owner.name.equals(call.owner)) {
+                    String origin = merged.get(key(call));
+                    if (!foreign(origin)) continue;
+                    Type[] args = Type.getArgumentTypes(call.desc);
+                    var last = call.getPrevious();
+                    while (last != null && last.getOpcode() < 0) last = last.getPrevious();
+                    if (call.name.startsWith("handler$") && last != null && last.getOpcode() == ACONST_NULL && args.length != 0
+                            && args[args.length - 1].getInternalName().equals(write ? CALLBACK : VOID_CALLBACK)) {
+                        (write ? single : whole).add(origin);
+                    } else other.add(origin);
+                } else if (instruction instanceof InvokeDynamicInsnNode dynamic) {
+                    for (Object arg : dynamic.bsmArgs) {
+                        if (arg instanceof Handle handle && owner.name.equals(handle.getOwner())) {
+                            String origin = merged.get(handle.getName() + handle.getDesc());
+                            if (origin != null) other.add(origin);
+                        }
+                    }
+                }
+            }
+        }
+        single.retainAll(whole);
+        single.removeAll(other);
+        return single;
+    }
+
     public static Map<String, Set<String>> weave(ClassNode owner, Map<String, String> merged) {
         Set<String> cuts = new HashSet<>();
         Map<String, MethodNode> handlers = new HashMap<>();
@@ -130,8 +237,7 @@ public final class ForeignHooks {
         if (cuts.isEmpty()) return Map.of();
         for (var method : owner.methods) {
             String origin = merged.get(key(method));
-            if (origin != null && !origin.startsWith("com.ishland.c2me.")
-                    && !origin.startsWith("io.github.furrymileon.overclocked.mixin.")) handlers.put(key(method), method);
+            if (foreign(origin)) handlers.put(key(method), method);
         }
         if (handlers.isEmpty()) return Map.of();
         Map<String, Set<String>> result = new HashMap<>();
