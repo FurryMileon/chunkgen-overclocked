@@ -14,6 +14,8 @@ On newer C2ME builds, the storage and scheduler shortcuts, worker override, Chun
 
 ## Experimental Vulkan terrain
 
+Vulkan speeds up pregeneration with Chunky, most of all with world generation mods. It did not make chunks load faster for players, neither for one player on 8 CPU threads nor for 50 bots on 32, so those chunks stay on the CPU. It has only been tested on an RTX 5080. It needs extra RAM and video memory, and the first run with many mods can spend a minute or two compiling shaders.
+
 Set `gpu.terrain` in `config/chunkgen_overclocked.properties` and restart:
 
 - `off` (default): use the CPU.
