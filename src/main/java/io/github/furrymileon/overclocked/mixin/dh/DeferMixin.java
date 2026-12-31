@@ -18,7 +18,9 @@ abstract class DeferMixin {
     private static void chunkgen$defer(ChunkUpdateQueueManager queue, IChunkWrapper chunk, IDhLevel dh, CallbackInfo ci) {
         if (dh.getLevelWrapper() instanceof ServerLevelWrapper world) {
             var pos = chunk.getChunkPos();
-            if (DeferredLods.get(world.getLevel()).defer(pos.getX(), pos.getZ())) ci.cancel();
+            var lods = DeferredLods.get(world.getLevel());
+            lods.queue(queue);
+            if (lods.defer(pos.getX(), pos.getZ())) ci.cancel();
         }
     }
 }

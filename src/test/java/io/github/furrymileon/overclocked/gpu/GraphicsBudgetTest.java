@@ -8,16 +8,17 @@ import java.util.HexFormat;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
+import static io.github.furrymileon.overclocked.gpu.GraphicsBudget.Load.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GraphicsBudgetTest {
     @Test void measuredContentionNeedsLateSharedBatchesBeforeBackoff() {
         var budget = new GraphicsBudget();
         long start = 1_000_000_000L;
-        budget.sample(start, GraphicsBudget.Probe.UNKNOWN);
+        budget.sample(start, GraphicsBudget.Probe.UNKNOWN, false);
         assertEquals(192, budget.limit(192));
         start += 250_000_000;
-        budget.sample(start, () -> true);
+        budget.sample(start, () -> BUSY, false);
         assertEquals(16, budget.limit(192));
         assertEquals(8, budget.limit(8));
         budget.completed(start + 20_000_000, 20_000_000, false);
@@ -27,22 +28,41 @@ class GraphicsBudgetTest {
         budget.completed(start + 60_000_000, 20_000_000, true);
         budget.completed(start + 80_000_000, 20_000_000, true);
         assertTrue(budget.cooling(start + 81_000_000));
-        budget.sample(start + 250_000_000, () -> false);
+        budget.sample(start + 250_000_000, () -> IDLE, true);
+        assertEquals(16, budget.limit(192));
+        budget.sample(start + 2_000_000_000, () -> IDLE, true);
         assertEquals(192, budget.limit(192));
-        assertFalse(budget.cooling(start + 250_000_000));
+        assertFalse(budget.cooling(start + 85_000_000));
     }
 
     @Test void aVerifiedIdleAdapterRetainsBulkDispatch() {
         var budget = new GraphicsBudget();
-        budget.sample(-1_000_000_000L, () -> false);
+        budget.sample(-1_000_000_000L, () -> IDLE, true);
         assertEquals(192, budget.limit(192));
         assertFalse(budget.shared());
         budget.completed(-975_000_000L, 25_000_000, false);
         budget.completed(-950_000_000L, 25_000_000, false);
         assertFalse(budget.cooling(-945_000_000L));
-        budget.sample(-450_000_000L, () -> true);
+        budget.sample(-450_000_000L, () -> BUSY, false);
         assertTrue(budget.shared());
         assertEquals(16, budget.limit(192));
+    }
+
+    @Test void unknownLoadCountsAsAGameOnlyWhileSomeoneMayBePlaying() {
+        var budget = new GraphicsBudget();
+        long now = 0;
+        budget.sample(now, GraphicsBudget.Probe.UNKNOWN, false);
+        assertEquals(192, budget.limit(192));
+        // A player joins before the next poll.
+        budget.sample(now + 1, GraphicsBudget.Probe.UNKNOWN, true);
+        assertEquals(16, budget.limit(192));
+        budget.sample(now += 250_000_000, () -> IDLE, true);
+        assertEquals(192, budget.limit(192));
+        // The driver stops answering during a run.
+        budget.sample(now += 250_000_000, GraphicsBudget.Probe.UNKNOWN, true);
+        assertEquals(16, budget.limit(192));
+        budget.sample(now + 1, GraphicsBudget.Probe.UNKNOWN, false);
+        assertEquals(192, budget.limit(192));
     }
 
     @Test void onlyFreshLoadFromAProcessOnThisGraphicsDeviceCapsBatches() {
@@ -73,6 +93,8 @@ class GraphicsBudgetTest {
         assertFalse(GraphicsBudget.isGame("/usr/bin/java", new String[]{"net.fabricmc.loader.impl.launch.knot.KnotServer"}));
         assertTrue(GraphicsBudget.isGame("/usr/bin/java", new String[]{"net.fabricmc.loader.impl.launch.knot.KnotClient"}));
         assertTrue(GraphicsBudget.isGame("C:\\Java\\bin\\javaw.exe", new String[]{"org.prismlauncher.EntryPoint"}));
+        assertTrue(GraphicsBudget.isGame("C:\\Java\\bin\\javaw.exe", null));
+        assertFalse(GraphicsBudget.isGame("C:\\Windows\\System32\\dwm.exe", null));
         assertTrue(GraphicsBudget.isGame("/games/steamapps/common/Example/launch", null));
     }
 

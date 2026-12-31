@@ -145,10 +145,10 @@ public final class Overclocked {
 
     static Properties readConfig(java.nio.file.Path path, Registry.Group[] groups) throws IOException {
         String gpu = """
-                gpu.terrain=2
+                gpu.terrain=3
                 # 1 = off, CPU only
-                # 2 = Chunky uses the graphics card while nobody is online (default)
-                # 3 = Chunky also uses it with players online and in singleplayer
+                # 2 = Chunky uses the graphics card while nobody is online
+                # 3 = Chunky also uses it with players online and in singleplayer (default)
                 """;
         var config = new Properties();
         if (Files.exists(path)) {
@@ -165,7 +165,7 @@ public final class Overclocked {
             Files.createDirectories(path.toAbsolutePath().getParent());
             Files.writeString(path, defaults.append('\n').append(gpu), java.nio.file.StandardOpenOption.CREATE_NEW);
         }
-        config.setProperty(Registry.GPU_TERRAIN, "2");
+        config.setProperty(Registry.GPU_TERRAIN, "3");
         return config;
     }
 }

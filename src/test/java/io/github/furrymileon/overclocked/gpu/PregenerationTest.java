@@ -8,23 +8,33 @@ import java.util.BitSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PregenerationTest {
-    @Test void onlineScopeOnlyAcceptsChunkyTicketsAndKeepsNearbyPlayersOnCpu() {
-        try (var area = new Pregeneration.Scope(null, 4096, -4096, 32, 32, true, 2)) {
-            assertFalse(area.covers(4100, -4092));
-            area.tickets(new long[]{ChunkPos.pack(4100, -4092)});
-            assertTrue(area.covers(4102, -4094));
-            assertFalse(area.covers(4103, -4092));
-            assertTrue(area.covers(4100, -4092));
-            area.protectPlayer(0, 0);
-            assertTrue(area.covers(4100, -4092));
-            area.pressure(true);
-            assertFalse(area.covers(4100, -4092));
-            area.pressure(false);
-            assertTrue(area.covers(4100, -4092));
-            assertTrue(area.near(4095, -4096, 32));
-            assertFalse(area.near(4063, -4096, 32));
-            area.protectPlayer(4096, -4096);
-            assertFalse(area.covers(4100, -4092));
+    @Test void leavesOnlyPlayerSurroundingsToTheCpu() {
+        try (var area = new Pregeneration.Scope(null, -200, -200, 401, 401, true, true)) {
+            area.protect(new long[]{ChunkPos.pack(0, 0), ChunkPos.pack(150, -150)}, 44);
+            assertFalse(area.surrounded());
+            assertFalse(area.covers(0, 0));
+            assertFalse(area.covers(44, -44));
+            assertTrue(area.covers(45, 0));
+            assertFalse(area.covers(150, -106));
+            assertTrue(area.covers(-150, 150));
+            assertTrue(area.covers(-216, 0));
+            assertFalse(area.covers(-217, 0));
+            area.arrived(-150, 150);
+            assertFalse(area.covers(-150, 150));
+            assertFalse(area.covers(0, 0));
+            area.protect(new long[0], 44);
+            assertTrue(area.covers(0, 0));
+        }
+    }
+
+    @Test void skipsTheCardWhenOnePlayerSurroundsTheWholeArea() {
+        try (var area = new Pregeneration.Scope(null, -8, -8, 17, 17, true, true)) {
+            area.protect(new long[]{ChunkPos.pack(300, 0)}, 44);
+            assertFalse(area.surrounded());
+            area.protect(new long[]{ChunkPos.pack(300, 0), ChunkPos.pack(5, 5)}, 44);
+            assertTrue(area.surrounded());
+            area.protect(new long[]{ChunkPos.pack(21, 0)}, 44);
+            assertFalse(area.surrounded());
         }
     }
 

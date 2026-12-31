@@ -129,9 +129,9 @@ class RegistryTest {
         assertTrue(failures.get("first").contains("Broken"));
     }
 
-    @Test void gpuModesDefaultToEmptyServerAndAcceptLegacyValues() {
+    @Test void gpuModesDefaultToPlayersAndAcceptLegacyValues() {
         var config = new Properties();
-        assertEquals(Registry.GpuMode.EMPTY_SERVER, registry(VERSION, ORIGINAL, false, config).gpuMode);
+        assertEquals(Registry.GpuMode.WITH_PLAYERS, registry(VERSION, ORIGINAL, false, config).gpuMode);
         var cases = Map.of("1", Registry.GpuMode.OFF, "2", Registry.GpuMode.EMPTY_SERVER,
                 "3", Registry.GpuMode.WITH_PLAYERS, "off", Registry.GpuMode.OFF, "empty-server", Registry.GpuMode.EMPTY_SERVER,
                 "with-players", Registry.GpuMode.WITH_PLAYERS, "true", Registry.GpuMode.EMPTY_SERVER,
@@ -148,18 +148,18 @@ class RegistryTest {
         var path = dir.resolve("overclocked.properties");
         var groups = new Registry.Group[]{group("test", "()I")};
         String block = """
-                gpu.terrain=2
+                gpu.terrain=3
                 # 1 = off, CPU only
-                # 2 = Chunky uses the graphics card while nobody is online (default)
-                # 3 = Chunky also uses it with players online and in singleplayer
+                # 2 = Chunky uses the graphics card while nobody is online
+                # 3 = Chunky also uses it with players online and in singleplayer (default)
                 """;
-        assertEquals("2", Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
+        assertEquals("3", Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
         assertTrue(Files.readString(path).endsWith(block));
         String existing = "# Site setting\r\ntest=false";
         Files.writeString(path, existing);
-        assertEquals("2", Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
+        assertEquals("3", Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
         assertEquals(existing + "\n\n" + block, Files.readString(path));
-        for (String value : List.of("with-players", "1", "garbage")) {
+        for (String value : List.of("with-players", "1", "2", "garbage")) {
             String content = existing + "\r\ngpu.terrain=" + value;
             Files.writeString(path, content);
             assertEquals(value, Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));

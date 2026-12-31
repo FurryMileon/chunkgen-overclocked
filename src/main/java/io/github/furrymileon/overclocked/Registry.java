@@ -33,7 +33,7 @@ final class Registry {
         GpuMode(String description) { this.description = description; }
 
         static GpuMode read(Properties switches) {
-            return switch (switches.getProperty(GPU_TERRAIN, "2").trim().toLowerCase(java.util.Locale.ROOT)) {
+            return switch (switches.getProperty(GPU_TERRAIN, "3").trim().toLowerCase(java.util.Locale.ROOT)) {
                 case "1", "off", "false" -> OFF;
                 case "2", "empty-server", "true" -> EMPTY_SERVER;
                 case "3", "with-players" -> WITH_PLAYERS;

@@ -1,5 +1,8 @@
 package io.github.furrymileon.overclocked.gpu;
 
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
+
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
@@ -24,19 +27,31 @@ final class GraphicsBudget {
     private static final int MAX_PROCESSES = 256, PROCESS_BYTES = 24, SAMPLE_BYTES = 32;
     private static final long SLOW_NS = 12_000_000;
     private static final long RECOVER_NS = 300_000_000;
+    // One idle reading between two busy ones is a gap in the driver's samples.
+    private static final long HOLD_NS = 2_000_000_000;
+
+    private static final int NOT_FOUND = 6;
+    private static final boolean SIMULATE_UNKNOWN = Boolean.getBoolean("chunkgen.gpu.simulateUnknownLoad");
 
     private long nextCheck;
     private volatile long until;
-    private boolean shared;
-    private boolean sampled;
+    private volatile boolean shared;
+    private Load load;
+    private long busyUntil;
     private int late;
 
-    void sample(long now, Probe probe) {
-        if (sampled && now - nextCheck < 0) return;
-        shared = probe.active();
-        sampled = true;
-        nextCheck = now + SAMPLE_NS;
-        if (!shared) { late = 0; until = 0; }
+    /** An unknown load counts as a game while someone may be playing on this card. */
+    void sample(long now, Probe probe, boolean playing) {
+        if (load == null || now - nextCheck >= 0) {
+            var seen = probe.load();
+            if (seen == Load.BUSY) busyUntil = now + HOLD_NS;
+            if (seen != Load.IDLE || load != Load.BUSY || now - busyUntil >= 0) load = seen;
+            nextCheck = now + SAMPLE_NS;
+        }
+        boolean busy = load == Load.BUSY || load == Load.UNKNOWN && playing;
+        if (shared == busy) return;
+        shared = busy;
+        if (!busy) { late = 0; until = 0; }
     }
 
     int limit(int capacity) { return shared ? Math.min(SHARED_BATCH, capacity) : capacity; }
@@ -58,18 +73,21 @@ final class GraphicsBudget {
         if (++late >= 2) { until = now + RECOVER_NS; late = 0; }
     }
 
+    enum Load { IDLE, BUSY, UNKNOWN }
+
     interface Probe extends AutoCloseable {
-        Probe UNKNOWN = () -> false;
-        boolean active();
+        Probe UNKNOWN = () -> Load.UNKNOWN;
+        Load load();
         @Override default void close() {}
     }
 
     static Probe open(int vendor, byte[] uuid) {
-        if (vendor != 0x10de) return Probe.UNKNOWN;
+        if (vendor != 0x10de || SIMULATE_UNKNOWN) return Probe.UNKNOWN;
         Arena arena = Arena.ofConfined();
         MethodHandle shutdown = null;
         try {
-            String library = System.getProperty("os.name").startsWith("Windows") ? "nvml.dll" : "libnvidia-ml.so.1";
+            boolean windows = System.getProperty("os.name").startsWith("Windows");
+            String library = windows ? "nvml.dll" : "libnvidia-ml.so.1";
             var nvml = SymbolLookup.libraryLookup(library, arena);
             var start = function(nvml, "nvmlInit_v2", FunctionDescriptor.of(JAVA_INT));
             var stop = function(nvml, "nvmlShutdown", FunctionDescriptor.of(JAVA_INT));
@@ -91,17 +109,21 @@ final class GraphicsBudget {
             var processes = arena.allocate((long) MAX_PROCESSES * PROCESS_BYTES, 8);
             var samples = arena.allocate((long) MAX_PROCESSES * SAMPLE_BYTES, 8);
             return new Probe() {
-                public boolean active() {
+                public Load load() {
                     try {
                         count.set(JAVA_INT, 0, MAX_PROCESSES);
-                        if ((int) graphics.invokeExact(device, count, processes) != 0) return false;
+                        if ((int) graphics.invokeExact(device, count, processes) != 0) return Load.UNKNOWN;
                         int n = count.get(JAVA_INT, 0);
-                        if (n == 0) return false;
+                        if (n == 0) return Load.IDLE;
                         long now = System.currentTimeMillis() * 1000;
                         count.set(JAVA_INT, 0, MAX_PROCESSES);
-                        if ((int) usage.invokeExact(device, samples, count, now - SAMPLE_US) != 0) return false;
-                        return rendering(processes, n, samples, count.get(JAVA_INT, 0), now, GraphicsBudget::isGame);
-                    } catch (Throwable unavailable) { return false; }
+                        int status = (int) usage.invokeExact(device, samples, count, now - SAMPLE_US);
+                        // No samples means no work on Linux. Windows drivers may not report them at all.
+                        if (status == NOT_FOUND && !windows) return Load.IDLE;
+                        if (status != 0) return Load.UNKNOWN;
+                        return rendering(processes, n, samples, count.get(JAVA_INT, 0), now, GraphicsBudget::isGame)
+                                ? Load.BUSY : Load.IDLE;
+                    } catch (Throwable unavailable) { return Load.UNKNOWN; }
                 }
                 @Override public void close() {
                     try { int status = (int) stop.invokeExact(); }
@@ -118,7 +140,6 @@ final class GraphicsBudget {
     }
 
     static boolean rendering(MemorySegment processes, int n, MemorySegment samples, int count, long now, IntPredicate game) {
-        if (n > processes.byteSize() / PROCESS_BYTES || count > samples.byteSize() / SAMPLE_BYTES) return false;
         for (int p = 0; p < n; p++) {
             int pid = processes.get(JAVA_INT, (long) p * PROCESS_BYTES);
             long latest = now - SAMPLE_US, match = -1;
@@ -139,7 +160,9 @@ final class GraphicsBudget {
     }
 
     private static boolean isGame(int pid) {
-        var process = ProcessHandle.of(Integer.toUnsignedLong(pid));
+        long id = Integer.toUnsignedLong(pid);
+        if (id == ProcessHandle.current().pid()) return FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT;
+        var process = ProcessHandle.of(id);
         if (process.isEmpty()) return false;
         var info = process.get().info();
         String command = info.command().orElse("");
@@ -150,7 +173,7 @@ final class GraphicsBudget {
                 arguments = Files.readString(Path.of("/proc", Integer.toUnsignedString(pid), "cmdline"),
                         StandardCharsets.ISO_8859_1).split("\0");
             } catch (IOException unavailable) {
-                arguments = info.commandLine().orElse("").split(" +");
+                arguments = info.commandLine().map(line -> line.split(" +")).orElse(null);
             }
         }
         return isGame(command, arguments);
@@ -158,7 +181,9 @@ final class GraphicsBudget {
 
     static boolean isGame(String command, String[] arguments) {
         if (command.replace('\\', '/').toLowerCase(Locale.ROOT).contains("/steamapps/common/")) return true;
-        if (arguments == null || !javaExecutable(command)) return false;
+        if (!javaExecutable(command)) return false;
+        // Windows hides the arguments of other processes. Java that loads the card is most likely Minecraft.
+        if (arguments == null) return true;
         for (String argument : arguments) {
             switch (argument) {
                 case "net.fabricmc.loader.impl.launch.knot.KnotClient", "net.minecraft.client.main.Main",

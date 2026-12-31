@@ -21,8 +21,10 @@ Vulkan speeds up pregeneration with Chunky, most of all with world generation mo
 Set `gpu.terrain` in `config/chunkgen_overclocked.properties` and restart:
 
 - `1`: CPU only.
-- `2` (default): use Vulkan for Chunky while nobody is online.
-- `3`: also use Vulkan for distant Chunky work with players online and in singleplayer.
+- `2`: use Vulkan for Chunky while nobody is online.
+- `3` (default): also use Vulkan with players online and in singleplayer. Chunks around players stay on the CPU.
+
+While a game uses the same card, Chunky sends it smaller batches. If Overclocked cannot read the load of the card, it does the same whenever someone is online.
 
 Overclocked checks the first GPU batches against the CPU for each device, driver, mod version and shader set, and remembers whether to use Vulkan.
 
@@ -56,6 +58,10 @@ These runs warmed up on 6,161 chunks and timed the next 24,947, including the fi
 | Worldgen pack | Square harness | — | 2,480 | 3,691 | 1,535 | 2,737 |
 
 </details>
+
+## Known issues
+
+- With Distant Horizons 3.5.0 and at least one player online, singleplayer included, Chunky runs at the speed Distant Horizons builds LODs, roughly 800 to 900 chunks per second on the machine above. Going faster would leave holes in the LODs. On an empty server Chunky runs at full speed and the LODs are built afterwards.
 
 ## More
 

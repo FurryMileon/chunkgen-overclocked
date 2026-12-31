@@ -3,11 +3,10 @@ package io.github.furrymileon.overclocked.gpu;
 import io.github.furrymileon.overclocked.Overclocked;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.status.ChunkPyramid;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.IntFunction;
 
@@ -37,18 +36,16 @@ public final class Pregeneration implements AutoCloseable, IntFunction<ChunkPos>
                 && (online || level.getServer().getPlayerList().getPlayers().isEmpty())
                 && source.getGenerator() instanceof NoiseBasedChunkGenerator generator) {
             var random = source.randomState();
-            int dependencyRadius = online ? ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FULL)
-                    .getAccumulatedRadiusOf(ChunkStatus.NOISE_BIOMES) : 0;
-            var area = new Scope(random, x, z, width, height, online, dependencyRadius);
-            if (online) area.protect(level);
-            if (!area.blocked()) GpuTerrain.begin(generator, random, area);
+            var area = new Scope(random, x, z, width, height, online, online || !level.getServer().isDedicatedServer());
+            area.protect(level);
+            if (!area.surrounded()) GpuTerrain.begin(generator, random, area);
             return area;
         }
-        return new Scope(null, x, z, width, height, false, 0);
+        return new Scope(null, x, z, width, height, false, false);
     }
 
     Pregeneration(RandomState random, int x, int z, int width, int height) {
-        this(Math.multiplyExact(width, height), new Scope(random, x, z, width, height, false, 0));
+        this(Math.multiplyExact(width, height), new Scope(random, x, z, width, height, false, false));
     }
 
     private Pregeneration(int count, Scope scope) {
@@ -74,14 +71,13 @@ public final class Pregeneration implements AutoCloseable, IntFunction<ChunkPos>
         private final int x, z;
         private final long width, height;
         private final RandomState random;
-        final boolean online;
-        private final int dependencyRadius;
-        private volatile long[] positions;
-        private volatile boolean blocked;
-        private volatile boolean pressured;
+        private final boolean online;
+        /** Whether a game may be drawing on this card. */
+        final boolean playing;
+        private volatile long[] players = {};
         private volatile int margin;
 
-        Scope(RandomState random, int x, int z, long width, long height, boolean online, int dependencyRadius) {
+        Scope(RandomState random, int x, int z, long width, long height, boolean online, boolean playing) {
             if (width <= 0 || height <= 0) throw new IllegalArgumentException("Empty pregeneration area");
             this.x = x;
             this.z = z;
@@ -89,58 +85,61 @@ public final class Pregeneration implements AutoCloseable, IntFunction<ChunkPos>
             this.height = height;
             this.random = random;
             this.online = online;
-            this.dependencyRadius = dependencyRadius;
+            this.playing = playing;
         }
 
         public boolean preparing() {
-            return random != null && !online && GpuTerrain.preparing(random, this);
+            return random != null && GpuTerrain.preparing(random, this);
         }
 
-        public void tickets(long[] positions) {
-            if (online) this.positions = positions;
-        }
-
-        public void pressure(boolean busy) {
-            if (online) pressured = busy;
-        }
-
+        /** Leaves the surroundings of every player to the CPU. */
         public void protect(ServerLevel level) {
-            if (!online || blocked) return;
-            margin = Math.max(level.getServer().getPlayerList().getViewDistance(),
-                    level.getServer().getPlayerList().getSimulationDistance()) + 2 * Math.max(EDGE, dependencyRadius);
-            for (var player : level.players()) {
-                var pos = player.chunkPosition();
-                protectPlayer(pos.x(), pos.z());
-                if (blocked) return;
+            if (!online) return;
+            var list = level.getServer().getPlayerList();
+            var present = level.players();
+            var positions = new long[present.size()];
+            for (int i = 0; i < positions.length; i++) positions[i] = present.get(i).chunkPosition().pack();
+            protect(positions, Math.max(list.getViewDistance(), list.getSimulationDistance()) + 2 * EDGE);
+        }
+
+        void protect(long[] positions, int margin) {
+            this.margin = margin;
+            players = positions;
+        }
+
+        /** A teleport requests chunks before the next protect call. */
+        void arrived(int px, int pz) {
+            var current = players;
+            if (!online || near(current, px, pz, EDGE)) return;
+            var next = Arrays.copyOf(current, current.length + 1);
+            next[current.length] = ChunkPos.pack(px, pz);
+            players = next;
+        }
+
+        /** Whether one player's surroundings hold the whole area. */
+        boolean surrounded() {
+            int reach = margin;
+            for (long player : players) {
+                long px = ChunkPos.getX(player), pz = ChunkPos.getZ(player);
+                if (px - reach <= (long) x - EDGE && px + reach >= x + width + EDGE - 1
+                        && pz - reach <= (long) z - EDGE && pz + reach >= z + height + EDGE - 1) return true;
             }
+            return false;
         }
 
-        void protectPlayer(int px, int pz) {
-            if (online && near(px, pz, margin)) blocked = true;
+        private static boolean near(long[] players, int chunkX, int chunkZ, int reach) {
+            for (long player : players) {
+                if (Math.abs((long) ChunkPos.getX(player) - chunkX) <= reach
+                        && Math.abs((long) ChunkPos.getZ(player) - chunkZ) <= reach) return true;
+            }
+            return false;
         }
-
-        boolean blocked() { return blocked; }
-
-        boolean near(int px, int pz, int margin) {
-            return px >= (long) x - margin && px < x + width + margin
-                    && pz >= (long) z - margin && pz < z + height + margin;
-        }
-
-        boolean accepting() { return !blocked && !pressured; }
 
         boolean covers(int chunkX, int chunkZ) {
-            if (online) {
-                var allowed = positions;
-                if (!accepting() || allowed == null) return false;
-                for (long position : allowed) {
-                    if (Math.abs((long) ChunkPos.getX(position) - chunkX) <= dependencyRadius
-                            && Math.abs((long) ChunkPos.getZ(position) - chunkZ) <= dependencyRadius) return true;
-                }
-                return false;
-            }
             // Noise, terrain, feature and lighting neighbours are not necessarily FULL targets.
             return chunkX >= (long) x - EDGE && chunkX < x + width + EDGE
-                    && chunkZ >= (long) z - EDGE && chunkZ < z + height + EDGE;
+                    && chunkZ >= (long) z - EDGE && chunkZ < z + height + EDGE
+                    && !near(players, chunkX, chunkZ, margin);
         }
 
         @Override public void close() {

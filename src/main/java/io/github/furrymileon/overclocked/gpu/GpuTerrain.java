@@ -104,9 +104,7 @@ public final class GpuTerrain {
     public static synchronized void playerMoving(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.ChunkPos pos) {
         if (!active) return;
         World world = WORLDS.get(level.getChunkSource().randomState());
-        if (world == null) return;
-        world.area.protectPlayer(pos.x(), pos.z());
-        if (world.area.blocked()) world.stop();
+        if (world != null) world.area.arrived(pos.x(), pos.z());
     }
 
     private static Ticket biome(NoiseBasedChunkGenerator generator, RandomState random, ProtoChunk chunk, GpuSnapshot.Kind kind) {
@@ -365,7 +363,7 @@ public final class GpuTerrain {
             synchronized (this) {
                 Queue queue = queues[kind.ordinal()];
                 if (stopped || area != scope || validation.failure() != null || graphics.cooling()
-                        || queue.admitted >= capacity * (BULK_STORAGE && !scope.online ? flights.length + 1 : 1)) return null;
+                        || queue.admitted >= graphics.limit(capacity) * (BULK_STORAGE ? flights.length + 1 : 1)) return null;
                 queue.admitted++;
                 input = queue.pool.pollLast();
             }
@@ -390,7 +388,7 @@ public final class GpuTerrain {
         }
 
         synchronized boolean offer(Request request) {
-            if (stopped || validation.failure() != null || graphics.cooling() || !area.accepting()) return false;
+            if (stopped || validation.failure() != null || graphics.cooling()) return false;
             var waiting = queues[request.input.kind.ordinal()].waiting;
             waiting.addLast(request);
             if (!BULK_STORAGE || waiting.size() == 1 || waiting.size() == capacity) LockSupport.unpark(owner);
@@ -399,7 +397,7 @@ public final class GpuTerrain {
 
         private synchronized long drain(Batch batch, long now, int cap) {
             if (stopped || area == null) return Long.MAX_VALUE;
-            if (graphics.cooling(now) || !area.accepting()) {
+            if (graphics.cooling(now)) {
                 for (Queue queue : queues) {
                     Request request;
                     while ((request = queue.waiting.pollFirst()) != null) request.result.complete(false);
@@ -412,7 +410,7 @@ public final class GpuTerrain {
                 var candidates = queue.waiting;
                 if (candidates.isEmpty()) continue;
                 long age = now - candidates.getFirst().admitted;
-                long remaining = BULK_STORAGE && !area.online && !graphics.shared() && candidates.size() < cap ? GATHER_NS - age : -age;
+                long remaining = BULK_STORAGE && !graphics.shared() && candidates.size() < cap ? GATHER_NS - age : -age;
                 if (remaining < delay) {
                     delay = remaining;
                     waiting = candidates;
@@ -428,7 +426,7 @@ public final class GpuTerrain {
         }
 
         synchronized void park() {
-            if (!stopped && !area.online && model != null) {
+            if (!stopped && model != null) {
                 boolean idle = true;
                 for (Queue queue : queues) idle &= queue.admitted == 0;
                 if (idle) {
@@ -473,7 +471,7 @@ public final class GpuTerrain {
                 try (var live = new GpuHarness(GpuStatus.vendor(), generator, random, biomes, capacity, flights.length,
                         plainClimate, BULK_STORAGE, check -> validation = check);
                      var probe = live.device.graphicsProbe(); var trace = trace()) {
-                    if (stopped || area.blocked() || validation.failure() != null) return;
+                    if (stopped || validation.failure() != null) return;
                     var pipeline = live.pipeline;
                     GpuStatus.ready(random, live.device.name(), pipeline.deviceBytes(), pipeline.stagingBytes(), validation);
                     LOG.info("GPU terrain ready: {}, transfer queues {}, {} slots, {}/{} material rules, climate tree {}",
@@ -488,8 +486,7 @@ public final class GpuTerrain {
                         else {
                             var scope = area;
                             if (scope == null) continue;
-                            if (scope.blocked()) break;
-                            turn(live, probe, trace);
+                            turn(live, probe, scope.playing, trace);
                         }
                     }
                 }
@@ -518,11 +515,11 @@ public final class GpuTerrain {
             }
         }
 
-        private void turn(GpuHarness live, GraphicsBudget.Probe probe, BufferedWriter trace) throws IOException {
+        private void turn(GpuHarness live, GraphicsBudget.Probe probe, boolean playing, BufferedWriter trace) throws IOException {
             long delay = Long.MAX_VALUE;
             int pending = -1, inFlight = 0;
             boolean previouslyShared = graphics.shared();
-            graphics.sample(System.nanoTime(), probe);
+            graphics.sample(System.nanoTime(), probe, playing);
             boolean shared = graphics.shared();
             if (shared != previouslyShared) LOG.info("GPU terrain graphics contention: {}", shared ? "small batches" : "full batches");
             if (shared) for (Batch batch : flights) if (!batch.requests.isEmpty()) inFlight++;

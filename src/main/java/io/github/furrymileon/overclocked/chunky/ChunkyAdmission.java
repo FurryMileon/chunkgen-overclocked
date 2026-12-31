@@ -1,6 +1,7 @@
 package io.github.furrymileon.overclocked.chunky;
 
 import com.ishland.c2me.rewrites.chunksystem.common.ducks.IChunkSystemAccess;
+import io.github.furrymileon.overclocked.Overclocked;
 import io.github.furrymileon.overclocked.dh.DeferredLods;
 import io.github.furrymileon.overclocked.gpu.Pregeneration;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -23,9 +24,7 @@ import java.util.concurrent.TimeoutException;
 
 public final class ChunkyAdmission {
     private static final TicketType TICKET = new TicketType(0, TicketType.FLAG_LOADING);
-    private static final int MAX_PENDING = 2048;
     private static final long MIB = 1L << 20;
-    private static final long TICK_BUDGET = 40_000_000;
     private static final long CHUNK_DEADLINE = 60_000_000_000L;
     private static final Comparator<Entry> SQUARE_ORDER = Comparator.comparingInt((Entry e) -> e.tile)
             .thenComparingInt(e -> e.coordinate.z()).thenComparingInt(e -> e.coordinate.x());
@@ -86,7 +85,7 @@ public final class ChunkyAdmission {
         var iterator = task.getChunkIterator();
         var cpus = Runtime.getRuntime().availableProcessors();
         long memory = Runtime.getRuntime().maxMemory() - (1536 + 8L * level.getServer().getPlayerList().getViewDistance()) * MIB;
-        window = (int) Math.clamp(Math.min(memory / (4 * MIB), cpus * 64L), 64, MAX_PENDING);
+        window = (int) Math.clamp(Math.min(memory / (4 * MIB), cpus * 64L), 64, ChunkyServer.MAX_ACTIVE);
         order = new ArrayList<>(window);
         reorder = !iterator.name().startsWith("csv");
         activePositions = reorder ? null : new LongOpenHashSet();
@@ -196,7 +195,7 @@ public final class ChunkyAdmission {
             area = null;
             warming = false;
         }
-        joiningDrain = active.size() > 4;
+        joiningDrain = true;
     }
 
     void prepareForLogin() {
@@ -234,7 +233,8 @@ public final class ChunkyAdmission {
         for (Entry entry; (entry = awaiting.poll()) != null;) entry.completion.complete(null);
     }
 
-    void pump(MinecraftServer server, boolean players, boolean gpuOnline, int sharedLimit, int allowance) {
+    /** Returns how many chunks reached FULL since the last call. */
+    int pump(MinecraftServer server, boolean players, int sharedLimit, int allowance) {
         var source = level.getChunkSource();
         if (players && joiningDrain) withdraw(sharedLimit, 64);
         long now = System.nanoTime();
@@ -257,9 +257,11 @@ public final class ChunkyAdmission {
         if (retained != depth) active.subList(retained, depth).clear();
         if (timedOut != null) {
             timedOut.completion.completeExceptionally(new TimeoutException("Waiting for FULL chunk " + timedOut.pos));
-            return;
+            return depth - retained;
         }
         int limit = Math.min(window, sharedLimit);
+        // With players online DH builds these LODs itself and drops them once its queue is full.
+        if (players && level instanceof DeferredLods.Access) limit = Math.min(limit, DeferredLods.get(level).room());
         int wanted = Math.min(allowance, Math.max(0, limit - active.size()));
         int first = active.size();
         while (!stopped && wanted > 0) {
@@ -268,7 +270,7 @@ public final class ChunkyAdmission {
             long position = ChunkPos.pack(entry.coordinate.x(), entry.coordinate.z());
             if (activePositions != null && activePositions.contains(position)) break;
             if (!entry.existing.isCompletedExceptionally() && !Boolean.TRUE.equals(entry.existing.getNow(false))) {
-                if ((!players || gpuOnline) && area == null && reorder) {
+                if (area == null && reorder && (!players || Overclocked.gpuWithPlayers())) {
                     var selection = task.getSelection();
                     int radius = Math.max(selection.radiusChunksX(), selection.radiusChunksZ());
                     area = Pregeneration.openChunky(level, selection.centerChunkX() - radius,
@@ -294,36 +296,25 @@ public final class ChunkyAdmission {
             active.addLast(entry);
             wanted--;
         }
-        if (players && area != null) {
-            area.pressure(!gpuOnline);
-            area.protect(level);
-            if (retained != depth || first < active.size()) {
-                long[] positions = active.isEmpty() ? null : new long[active.size()];
-                if (positions != null) for (int i = 0; i < positions.length; i++) positions[i] = active.get(i).pos.pack();
-                area.tickets(positions);
-            }
-        }
+        if (players && area != null) area.protect(level);
         if (first < active.size()) {
-            if (lods == null && level instanceof DeferredLods.Access) {
-                lods = DeferredLods.get(level);
-                lods.begin();
-                admitted = new long[window];
-            }
-            if (lods != null) {
+            if (!players && level instanceof DeferredLods.Access) {
+                if (lods == null) {
+                    lods = DeferredLods.get(level);
+                    lods.begin();
+                    admitted = new long[window];
+                }
                 for (int i = first; i < active.size(); i++) admitted[i - first] = active.get(i).pos.pack();
                 if (!lods.record(admitted, active.size() - first)) {
                     var failure = new IllegalStateException("Cannot persist Distant Horizons backlog");
                     while (active.size() > first) active.removeLast().completion.completeExceptionally(failure);
-                    return;
+                    return depth - retained;
                 }
             }
             for (int i = first; i < active.size(); i++) source.addTicketWithRadius(TICKET, active.get(i).pos, 0);
         }
         if (!active.isEmpty() || !retry.isEmpty() || !awaiting.isEmpty())
             ((org.popcraft.chunky.ducks.MinecraftServerExtension) server).chunky$markChunkSystemHousekeeping();
-    }
-
-    static int allowance(MinecraftServer server) {
-        return server.getAverageTickTimeNanos() < TICK_BUDGET && server.getCurrentSmoothedTickTime() < 40 ? 2 : 0;
+        return depth - retained;
     }
 }

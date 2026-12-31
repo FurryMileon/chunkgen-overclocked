@@ -1,5 +1,6 @@
 package io.github.furrymileon.overclocked.dh;
 
+import com.seibel.distanthorizons.core.api.internal.chunkUpdating.ChunkUpdateQueueManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -20,6 +21,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class DeferredLods {
     public interface Access { DeferredLods chunkgen$lods(); }
     private static final Logger LOG = LoggerFactory.getLogger("Chunkgen Overclocked");
+    // A queued update keeps its whole chunk, so a small heap gets a shorter queue.
+    private static final int QUEUE = (int) Math.min(8192, Runtime.getRuntime().maxMemory() >> 20);
     private static final long GRACE = TimeUnit.SECONDS.toNanos(2);
     private final ServerLevel level;
     private final AtomicLong revision = new AtomicLong();
@@ -29,7 +32,8 @@ public final class DeferredLods {
     private long started, region, idleAfter;
     private final HashMap<Long, BitSet> reachedFull = new HashMap<>();
     private volatile int active;
-    private volatile boolean flush;
+    private volatile boolean flush, online;
+    private volatile ChunkUpdateQueueManager updates;
     private int completed, skipped;
     private boolean announced, stopped, failed;
     private volatile String state = "idle";
@@ -84,7 +88,20 @@ public final class DeferredLods {
         if (--active == 0) pause();
     }
 
+    public void queue(ChunkUpdateQueueManager updates) {
+        if (this.updates != updates) this.updates = updates;
+    }
+
+    /** How many more chunks Chunky may hand to DH. */
+    public int room() {
+        var updates = this.updates;
+        return updates == null ? QUEUE : Math.max(0, Math.min(QUEUE, updates.maxSize / 2) - updates.getQueuedCount());
+    }
+
     public synchronized boolean defer(int x, int z) {
+        // The backlog waits for an empty server, which singleplayer never has.
+        // Its positions stay recorded and are replayed again when everyone leaves.
+        if (online) return false;
         if (journal == null || !journal.contains(x, z)) return false;
         // A live update during replay invalidates the read snapshot. Leave its bit set;
         // the next pass flushes the newer state before taking a new snapshot.
@@ -104,8 +121,9 @@ public final class DeferredLods {
     }
 
     public void tick(MinecraftServer server) {
+        online = !server.getPlayerList().getPlayers().isEmpty();
         if (stopped || failed || active != 0 || !announced || !server.isReady()) return;
-        if (!server.getPlayerList().getPlayers().isEmpty() || server.getAverageTickTimeNanos() >= 40_000_000L) {
+        if (online || server.getAverageTickTimeNanos() >= 40_000_000L) {
             pause();
             return;
         }
