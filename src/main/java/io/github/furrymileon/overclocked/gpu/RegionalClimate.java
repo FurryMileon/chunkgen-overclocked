@@ -144,6 +144,8 @@ public final class RegionalClimate {
         final int[] data;
         private int x, y, z;
         private NoiseBiomeResolver oracle;
+        boolean comparing;
+        String mismatch;
         int resolved;
 
         Batch(TerrainModel model) {
@@ -156,6 +158,7 @@ public final class RegionalClimate {
             z = chunkZ * 4;
             y = model.minY >> 2;
             resolved = 0;
+            mismatch = null;
             var region = model.regional;
             try {
                 for (int col = 0; col < 16; col++) {
@@ -181,6 +184,8 @@ public final class RegionalClimate {
             return true;
         }
 
+        public boolean comparing() { return comparing; }
+
         /** A scalar target can differ from the volume used by the underlying
          * MultiNoise source. Check the latter even on deferred and tied leaves. */
         public void verifyVolume(Climate.Sampler sampler) {
@@ -193,7 +198,7 @@ public final class RegionalClimate {
                 for (int i = 0; i < model.quarts; i++) {
                     float sample = buffer.get(volume.indexUnchecked(i & 3, i >>> 4, (i >>> 2) & 3));
                     if (Climate.quantizeCoord(sample) != data[i * STRIDE + axis]) {
-                        GpuStatus.compared("climate volume at " + x + "," + y + "," + z + " quart " + i + " axis " + axis);
+                        mismatch = "climate volume at " + x + "," + y + "," + z + " quart " + i + " axis " + axis;
                         return;
                     }
                 }
@@ -219,7 +224,7 @@ public final class RegionalClimate {
             var point = target(at);
             if (oracle == null) return point;
             var expected = sampler.sample(qx, qy, qz);
-            if (!expected.equals(point)) GpuStatus.compared("scalar climate " + qx + "," + qy + "," + qz + ": " + expected + " vs " + point);
+            if (mismatch == null && !expected.equals(point)) mismatch = "scalar climate at " + qx + "," + qy + "," + qz;
             return expected;
         }
 
@@ -231,8 +236,8 @@ public final class RegionalClimate {
             resolved++;
             if (oracle != null) {
                 var expected = oracle.getNoiseBiome(qx, qy, qz);
-                if (tree.candidate() != node || (!value.is(DEFERRED) && expected != value))
-                    GpuStatus.compared("regional climate leaf at " + qx + "," + qy + "," + qz + ": " + tree.candidate() + " vs " + node);
+                if (mismatch == null && (tree.candidate() != node || (!value.is(DEFERRED) && expected != value)))
+                    mismatch = "regional climate leaf at " + qx + "," + qy + "," + qz;
                 return expected;
             }
             if (!value.is(DEFERRED)) {

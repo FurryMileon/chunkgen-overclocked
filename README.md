@@ -2,6 +2,8 @@
 
 A Fabric add-on for C2ME that speeds up terrain generation, lighting and chunk saves. It works on the server. Players don't need to install it.
 
+> If something here is useful for your project, take it, the code or just the idea. The code is [LGPL-3.0-only](LICENSE), so what you take stays open and keeps its credits. ishland and zenXArch are free to use the parts I wrote in any way and under any licence, no credit needed. The author of GeneratorAccelerator2 can do the same on one condition: no claims against any other project for using this code or these optimizations.
+
 ![Saved chunks per second](docs/speed.svg)
 
 ![Peak server process memory](docs/memory.svg)
@@ -18,11 +20,11 @@ Vulkan speeds up pregeneration with Chunky, most of all with world generation mo
 
 Set `gpu.terrain` in `config/chunkgen_overclocked.properties` and restart:
 
-- `off` (default): use the CPU.
-- `empty-server`: use Vulkan for eligible pregeneration while nobody is connected.
-- `with-players`: also use Vulkan for distant Chunky work. Player-requested chunks stay on the CPU. If a player approaches the task area or server ticks run long, Chunky switches to the CPU.
+- `1`: CPU only.
+- `2` (default): use Vulkan for Chunky while nobody is online.
+- `3`: also use Vulkan for distant Chunky work with players online and in singleplayer.
 
-On NVIDIA cards, Overclocked uses smaller batches when a recognized game is rendering on the same card. If those batches run late, it sends work back to the CPU. Use `gpu.terrain.check=true` on a disposable world to compare GPU results against the CPU.
+Overclocked checks the first GPU batches against the CPU for each device, driver, mod version and shader set, and remembers whether to use Vulkan.
 
 On an empty server, Chunky gives the shaders time to compile before issuing generation tickets. Back-to-back tasks can reuse the warmed shaders. The driver cache is under `.cache/chunkgen-overclocked`.
 
@@ -59,6 +61,15 @@ These runs warmed up on 6,161 chunks and timed the next 24,947, including the fi
 
 [Tested mods and how to build](docs/compatibility.md)
 
-Licence: [LGPL-3.0-only](LICENSE). See [NOTICE](NOTICE) for the C2ME, FlowSched, ScalableLux and native code credits.
+## Licence
 
-The Vulkan path adapts noise, biome and terrain code from [bonquifo's minecraft-terrain-cuda](https://github.com/bonquifo/minecraft-terrain-cuda) ([MIT](tools/terrain-prototype/LICENSE.bonquifo)).
+| Where | From | Licence |
+|---|---|---|
+| `src/patch/java/com/ishland/c2me/`, native noise code in `src/patch/c/` | [C2ME](https://github.com/RelativityMC/C2ME-fabric) | LGPL-3.0-only |
+| `src/patch/java/com/ishland/flowsched/` | [FlowSched](https://github.com/FurryMileon/FlowSched/tree/4a9c87e) | MIT |
+| `src/main/java/io/github/furrymileon/overclocked/{lux,mixin/lux}/`, `src/patch/java/com/ishland/c2me/rewrites/chunksystem/mixin/scalablelux/` | [ScalableLux](https://github.com/RelativityMC/ScalableLux) | LGPL-3.0-only |
+| `src/patch/c/vendor/libdeflate/`, `src/patch/c/region_zlib.c` | [libdeflate](https://github.com/ebiggers/libdeflate) | MIT |
+| `src/main/java/io/github/furrymileon/overclocked/gpu/DensityBackend.java`, `tools/terrain-prototype/` | [minecraft-terrain-cuda](https://github.com/bonquifo/minecraft-terrain-cuda) | MIT |
+| `src/patch/c/includes/FastNoiseLite.h` | [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) | MIT |
+
+[LICENSE](LICENSE) · [NOTICE](NOTICE)

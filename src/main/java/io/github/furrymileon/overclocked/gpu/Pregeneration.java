@@ -33,7 +33,8 @@ public final class Pregeneration implements AutoCloseable, IntFunction<ChunkPos>
     private static Scope open(ServerLevel level, int x, int z, long width, long height, boolean online) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Pregeneration admission needs the server thread");
         var source = level.getChunkSource();
-        if (Overclocked.enabled("gpu.terrain") && (online || level.getServer().getPlayerList().getPlayers().isEmpty())
+        if (Overclocked.enabled("gpu.terrain") && (level.getServer().isDedicatedServer() || Overclocked.gpuWithPlayers())
+                && (online || level.getServer().getPlayerList().getPlayers().isEmpty())
                 && source.getGenerator() instanceof NoiseBasedChunkGenerator generator) {
             var random = source.randomState();
             int dependencyRadius = online ? ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FULL)

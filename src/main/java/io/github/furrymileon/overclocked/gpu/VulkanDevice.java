@@ -38,15 +38,21 @@ final class VulkanDevice implements AutoCloseable {
 
     private record Queues(int computeFamily, int transferFamily, int transferCount, int timestampBits) {}
 
-    private record Adapter(MemorySegment physical, String name, int rank, Queues queues, int[] memoryFlags, long[] memoryHeapBytes,
+    record Adapter(MemorySegment physical, String name, int rank, Queues queues, int[] memoryFlags, long[] memoryHeapBytes,
                            long localBytes, long maxStorage, long maxPush, long maxBindings, long maxAllocations, long maxAllocationBytes,
                            long groupsX, long groupsY, float timestampPeriod, int vendor, int device, int driver,
-                           byte[] uuid, byte[] deviceUuid) {}
+                           byte[] uuid, byte[] deviceUuid, byte[] driverUuid) {
+        PipelineCacheFile cache(byte[][] code, ByteBuffer rules, int bindings, int pushBytes) {
+            return new PipelineCacheFile(Path.of(System.getProperty("chunkgen.gpu.cacheDir", ".cache/chunkgen-overclocked")),
+                    vendor, device, driver, uuid, code, rules, bindings, pushBytes);
+        }
+    }
 
     private final Thread owner = Thread.currentThread();
     private final Vk vk;
     private final MemorySegment instance, device, queue, uploadQueue, downloadQueue;
     private final Adapter adapter;
+    private final PipelineCacheFile cache;
     private final int timestampBits;
     private final MethodHandle calibratedTimestamps;
     private final ArrayList<Program> programs = new ArrayList<>();
@@ -54,12 +60,14 @@ final class VulkanDevice implements AutoCloseable {
     private boolean lost, closed, destroyed;
 
     private VulkanDevice(Vk vk, MemorySegment instance, MemorySegment device, MemorySegment queue, Adapter adapter,
-                         MemorySegment uploadQueue, MemorySegment downloadQueue, int timestampBits, MethodHandle calibratedTimestamps) {
+                         MemorySegment uploadQueue, MemorySegment downloadQueue, int timestampBits, MethodHandle calibratedTimestamps,
+                         PipelineCacheFile cache) {
         this.vk = vk;
         this.instance = instance;
         this.device = device;
         this.queue = queue;
         this.adapter = adapter;
+        this.cache = cache;
         this.uploadQueue = uploadQueue;
         this.downloadQueue = downloadQueue;
         this.timestampBits = timestampBits;
@@ -67,6 +75,10 @@ final class VulkanDevice implements AutoCloseable {
     }
 
     static VulkanDevice open(int vendor) {
+        return open(vendor, 0, _ -> null);
+    }
+
+    static VulkanDevice open(int vendor, long deviceBytes, java.util.function.Function<Adapter, PipelineCacheFile> prepare) {
         Vk.Loader loader = null;
         Vk vk = null;
         MemorySegment instance = NULL, device = NULL;
@@ -74,7 +86,7 @@ final class VulkanDevice implements AutoCloseable {
             loader = new Vk.Loader(arena);
             MemorySegment version = arena.allocate(JAVA_INT);
             Vk.check("vkEnumerateInstanceVersion", (int) loader.enumerateInstanceVersion.invokeExact(version));
-            if (!supports12(version.get(JAVA_INT, 0))) throw new IllegalStateException("Vulkan loader does not support Vulkan 1.2");
+            if (!supports12(version.get(JAVA_INT, 0))) throw new Vk.Unavailable("Vulkan loader does not support Vulkan 1.2");
 
             // Vulkan C structure sizes and field offsets for 64-bit Linux and Windows.
             MemorySegment app = struct(arena, 48, 0); // VkApplicationInfo
@@ -86,7 +98,8 @@ final class VulkanDevice implements AutoCloseable {
             instance = out.get(ADDRESS, 0);
             vk = new Vk(loader, arena, instance);
             boolean trace = Boolean.getBoolean("chunkgen.gpu.trace");
-            Adapter adapter = select(vk, instance, arena, vendor, trace);
+            Adapter adapter = select(vk, instance, arena, vendor, trace, deviceBytes);
+            PipelineCacheFile cache = prepare.apply(adapter);
             Queues queues = adapter.queues();
             int timestampBits = adapter.timestampPeriod() > 0 && Float.isFinite(adapter.timestampPeriod()) ? queues.timestampBits() : 0;
             String calibration = null;
@@ -133,7 +146,7 @@ final class VulkanDevice implements AutoCloseable {
                 }
             }
             MethodHandle clock = timestampBits != 0 && timestampBits < 64 ? vk.calibratedTimestamps(loader, arena, device, calibration) : null;
-            return new VulkanDevice(vk, instance, device, queue, adapter, uploadQueue, downloadQueue, timestampBits, clock);
+            return new VulkanDevice(vk, instance, device, queue, adapter, uploadQueue, downloadQueue, timestampBits, clock, cache);
         } catch (Throwable failure) {
             if (!device.equals(NULL)) {
                 try {
@@ -189,14 +202,14 @@ final class VulkanDevice implements AutoCloseable {
         return (version >>> 29) == 0 && version >= Vk.API_1_2;
     }
 
-    private static Adapter select(Vk vk, MemorySegment instance, Arena arena, int vendor, boolean trace) throws Throwable {
+    private static Adapter select(Vk vk, MemorySegment instance, Arena arena, int vendor, boolean trace, long deviceBytes) throws Throwable {
         MemorySegment count = arena.allocate(JAVA_INT);
         MemorySegment physicals;
         int result;
         do {
             Vk.check("vkEnumeratePhysicalDevices", (int) vk.enumeratePhysicalDevices.invokeExact(instance, count, NULL));
             int n = count.get(JAVA_INT, 0);
-            if (n == 0) throw new IllegalStateException("Vulkan loader found no physical devices");
+            if (n == 0) throw new Vk.Unavailable("Vulkan loader found no physical devices");
             physicals = arena.allocate(ADDRESS, n);
             result = (int) vk.enumeratePhysicalDevices.invokeExact(instance, count, physicals);
         } while (result == Vk.INCOMPLETE);
@@ -223,7 +236,7 @@ final class VulkanDevice implements AutoCloseable {
             if (vendor != 0 && vendor != properties.get(JAVA_INT, 24)) continue;
             int type = properties.get(JAVA_INT, 32);
             int rank = type == 2 ? 2 : type == 1 ? 1 : 0;
-            if (vendor == 0 && rank == 0) continue;
+            if (rank == 0) continue;
             String name = properties.asSlice(36, 256).getString(0).replace('\n', ' ').replace('\r', ' ');
             if (!supports12(properties.get(JAVA_INT, 16))) {
                 reject(rejected, name, "requires Vulkan 1.2");
@@ -257,17 +270,22 @@ final class VulkanDevice implements AutoCloseable {
                 reject(rejected, name, "no host-visible or device-local memory");
                 continue;
             }
+            if (localBytes < deviceBytes) {
+                reject(rejected, name, "insufficient video memory");
+                continue;
+            }
             long maxBindings = Math.min(Math.min(u32(limits, 76), u32(limits, 92)), Math.min(u32(limits, 108), u32(maintenance, 16)));
             if (best == null || rank > best.rank() || (rank == best.rank() && localBytes > best.localBytes())) {
                 best = new Adapter(physical, name, rank, queues, memoryFlags, memoryHeapBytes, localBytes, u32(limits, 28), u32(limits, 32),
                         maxBindings, u32(limits, 36), maintenance.get(JAVA_LONG, 24), u32(limits, 220), u32(limits, 224), limits.get(JAVA_FLOAT, 424),
                         properties.get(JAVA_INT, 24), properties.get(JAVA_INT, 28), properties.get(JAVA_INT, 20),
-                        properties.asSlice(292, 16).toArray(JAVA_BYTE), identity.asSlice(16, 16).toArray(JAVA_BYTE));
+                        properties.asSlice(292, 16).toArray(JAVA_BYTE), identity.asSlice(16, 16).toArray(JAVA_BYTE),
+                        identity.asSlice(32, 16).toArray(JAVA_BYTE));
             }
         }
         if (best != null) return best;
         String requested = vendor == 0 ? "discrete or integrated GPU" : "GPU for vendor 0x" + Integer.toHexString(vendor);
-        throw new IllegalStateException("No qualifying Vulkan " + requested + rejected);
+        throw new Vk.Unavailable("No qualifying Vulkan " + requested + rejected);
     }
 
     private static void reject(StringBuilder rejected, String name, String reason) {
@@ -346,11 +364,11 @@ final class VulkanDevice implements AutoCloseable {
     Program create(byte[][] spirv, ByteBuffer rules, int[] sizes, int pushBytes, int slots, int[] uploads, int[] downloads) {
         requireOpen();
         if (slots <= 0 || pushBytes < 0 || (pushBytes & 3) != 0) throw new IllegalArgumentException("Invalid Vulkan slots or push size");
-        if (pushBytes > adapter.maxPush()) throw new IllegalStateException("Vulkan maxPushConstantsSize: " + adapter.maxPush());
-        if (sizes.length > adapter.maxBindings()) throw new IllegalStateException("Vulkan storage descriptor limit: " + adapter.maxBindings());
+        if (pushBytes > adapter.maxPush()) throw new Vk.Unavailable("Vulkan maxPushConstantsSize: " + adapter.maxPush());
+        if (sizes.length > adapter.maxBindings()) throw new Vk.Unavailable("Vulkan storage descriptor limit: " + adapter.maxBindings());
         for (int i = 0; i < sizes.length; i++) {
             if (sizes[i] <= 0) throw new IllegalArgumentException("Invalid Vulkan storage size at binding " + i);
-            if (sizes[i] > adapter.maxStorage()) throw new IllegalStateException("Vulkan maxStorageBufferRange: " + adapter.maxStorage() + " at binding " + i);
+            if (sizes[i] > adapter.maxStorage()) throw new Vk.Unavailable("Vulkan maxStorageBufferRange: " + adapter.maxStorage());
         }
         Transfer upload = Transfer.layout(sizes, uploads), download = Transfer.layout(sizes, downloads);
         try {
@@ -358,7 +376,7 @@ final class VulkanDevice implements AutoCloseable {
             requireOpen();
             long perSlot = (long) sizes.length + (upload.bytes() == 0 ? 0 : 1) + (download.bytes() == 0 ? 0 : 1);
             long needed = allocations + slots * perSlot;
-            if (needed > adapter.maxAllocations()) throw new IllegalStateException("Vulkan maxMemoryAllocationCount: " + adapter.maxAllocations());
+            if (needed > adapter.maxAllocations()) throw new Vk.Unavailable("Vulkan maxMemoryAllocationCount: " + adapter.maxAllocations());
         } catch (Throwable failure) {
             throw Vk.failure("Preparing Vulkan program", failure);
         }
@@ -538,7 +556,7 @@ final class VulkanDevice implements AutoCloseable {
 
     private void checkAllocationSize(long bytes) {
         if (Long.compareUnsigned(bytes, adapter.maxAllocationBytes()) > 0) {
-            throw new IllegalStateException("Vulkan maxMemoryAllocationSize: " + Long.toUnsignedString(adapter.maxAllocationBytes()));
+            throw new Vk.Unavailable("Vulkan maxMemoryAllocationSize: " + Long.toUnsignedString(adapter.maxAllocationBytes()));
         }
     }
 
@@ -559,7 +577,7 @@ final class VulkanDevice implements AutoCloseable {
                 bestBytes = capacity;
             }
         }
-        if (best < 0) throw new IllegalStateException("No compatible Vulkan " + (host ? "host-visible" : "device-local") + " memory type for " + bytes + " bytes");
+        if (best < 0) throw new Vk.Unavailable("No compatible Vulkan " + (host ? "host-visible" : "device-local") + " memory type for " + bytes + " bytes");
         return best;
     }
 
@@ -728,8 +746,8 @@ final class VulkanDevice implements AutoCloseable {
 
         private void buildPipelines(byte[][] spirv, ByteBuffer rules, MemorySegment out) throws Throwable {
             long start = System.nanoTime();
-            var file = new PipelineCacheFile(Path.of(System.getProperty("chunkgen.gpu.cacheDir", ".cache/chunkgen-overclocked")),
-                    adapter.vendor(), adapter.device(), adapter.driver(), adapter.uuid(), spirv, rules, sizes.length, pushBytes);
+            var file = VulkanDevice.this.cache;
+            if (file == null) file = adapter.cache(spirv, rules, sizes.length, pushBytes);
             byte[] previous = file.read();
             MemorySegment cache;
             try (Arena temp = Arena.ofConfined()) {

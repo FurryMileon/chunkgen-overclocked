@@ -1,6 +1,10 @@
 Chunkgen Overclocked, Copyright (c) 2026 FurryMileon
 
 Licensed under LGPL-3.0-only (see LICENSE).
+FurryMileon permanently and irrevocably allows ishland and zenXArch, and anyone who receives the code from them, to use, change and relicense the parts of this project written by FurryMileon under any terms, without credit.
+FurryMileon gives the author of GeneratorAccelerator2 the same permission on one condition: they never make a claim against any other project or its users over the use of this code or of the optimizations in it. If they do, this permission ends for them.
+
+No code from GeneratorAccelerator2 is used.
 
 C2ME and ScalableLux optimizations adapted from the following forks:
 https://github.com/FurryMileon/C2ME-fabric (perf/series-2, ef8f3962)

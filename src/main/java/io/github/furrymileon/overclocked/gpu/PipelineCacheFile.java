@@ -44,6 +44,16 @@ final class PipelineCacheFile {
         file = directory.resolve(HexFormat.of().formatHex(key) + ".vkcache");
     }
 
+    Path validation(byte[] deviceUuid, byte[] driverUuid, String version, int stages, boolean bulk, int required) {
+        var digest = digest();
+        digest.update(key);
+        digest.update(deviceUuid);
+        digest.update(driverUuid);
+        digest.update(version.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        digest.update(ByteBuffer.allocate(9).putInt(stages).putInt(required).put((byte) (bulk ? 1 : 0)).array());
+        return file.resolveSibling(HexFormat.of().formatHex(digest.digest()) + ".vkcheck");
+    }
+
     private static MessageDigest digest() {
         try {
             return MessageDigest.getInstance("SHA-256");

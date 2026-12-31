@@ -49,6 +49,11 @@ final class GpuHarness implements AutoCloseable {
 
     GpuHarness(int vendor, NoiseBasedChunkGenerator generator, RandomState state, List<Holder<Biome>> biomes,
                int capacity, int slots) {
+        this(vendor, generator, state, biomes, capacity, slots, false, false, null);
+    }
+
+    GpuHarness(int vendor, NoiseBasedChunkGenerator generator, RandomState state, List<Holder<Biome>> biomes,
+               int capacity, int slots, boolean plainClimate, boolean bulk, java.util.function.Consumer<GpuValidation> check) {
         if (capacity <= 0 || slots <= 0) throw new IllegalArgumentException("Invalid Vulkan terrain capacity or slots");
         this.capacity = capacity;
         grid = new GridRectangles(capacity);
@@ -56,10 +61,6 @@ final class GpuHarness implements AutoCloseable {
         for (int i = 0; i < slots; i++) this.slots[i] = new Slot();
         model = new TerrainModel(generator, state, biomes);
         var rules = model.surface.table;
-        org.slf4j.LoggerFactory.getLogger("Chunkgen Overclocked").info(
-                "GPU terrain: {}/{} material rules lowered, {} pruned, {} states, {} table bytes before Vulkan pipeline creation",
-                model.surface.supportedRules(), model.surface.totalRules(), model.surface.prunedRules(),
-                model.palette.size(), rules == null ? 0 : rules.remaining());
         push = model.push.clone();
         int side = 16 / push[10] + 1;
         int columns = side * side;
@@ -93,7 +94,31 @@ final class GpuHarness implements AutoCloseable {
         reads[DEBUG] = Math.max(2 * CLIMATE_CHUNKS, 14 * capacity) * Integer.BYTES;
         reads[QUARTS] = Math.max(CLIMATE_CHUNKS, capacity) * model.quarts;
         reads[RESULT] = sizes[RESULT];
-        device = VulkanDevice.open(vendor);
+        long deviceBytes = 0;
+        for (int size : sizes) deviceBytes += (long) size * slots;
+        int bindings = sizes.length;
+        int active = 0;
+        for (int stage = 0; stage < terrainWork.length; stage++) {
+            if (terrainWork[stage] != 0) active |= 1 << stage;
+        }
+        int stages = active;
+        device = VulkanDevice.open(vendor, deviceBytes, adapter -> {
+            var cache = adapter.cache(model.code, rules, bindings, push.length * 4);
+            if (check != null) {
+                int required = 1 << GpuSnapshot.Kind.TERRAIN.ordinal() | 1 << GpuSnapshot.Kind.ZOOM.ordinal();
+                if (model.regional != null || plainClimate && model.tree != null && !model.namespaced) {
+                    required |= 1 << GpuSnapshot.Kind.NOISE.ordinal();
+                }
+                var version = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("chunkgen_overclocked")
+                        .orElseThrow().getMetadata().getVersion().getFriendlyString();
+                var validation = GpuValidation.open(cache.validation(adapter.deviceUuid(), adapter.driverUuid(), version,
+                        stages, bulk, required), required);
+                check.accept(validation);
+                if (validation.failure() != null) throw new io.github.furrymileon.overclocked.gpu.vk.Vk.Unavailable(
+                        "remembered self-check failure on " + adapter.name() + ": " + validation.failure());
+            }
+            return cache;
+        });
         try {
             pipeline = device.create(model.code, rules, sizes, push.length * 4, slots, transfers, reads);
         } catch (RuntimeException | Error failure) {

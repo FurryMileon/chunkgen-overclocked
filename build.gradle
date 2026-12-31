@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'io.github.furrymileon'
-version = '1.2.1'
+version = '1.2.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def pin = { name, url, sha256 ->
@@ -81,6 +81,7 @@ def terrainShaders = tasks.register('terrainShaders', Exec) {
     commandLine 'python3', '-B', new File(source, 'library.py'), output
 }
 processResources {
+    inputs.property('modVersion', project.version.toString())
     from(registry)
     from(terrainShaders) { into 'gpu' }
     filesMatching('fabric.mod.json') { expand(version: project.version) }
@@ -88,6 +89,7 @@ processResources {
 jar {
     from('LICENSE', 'NOTICE')
     from('tools/terrain-prototype/LICENSE.bonquifo') { into 'META-INF/licenses' }
+    from('src/patch/c/includes/LICENSE-FastNoiseLite') { into 'META-INF/licenses' }
     from('src/patch/c/vendor/libdeflate/COPYING') {
         into 'META-INF/licenses'
         rename { 'libdeflate.txt' }

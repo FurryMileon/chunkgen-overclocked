@@ -36,6 +36,7 @@ import java.util.function.Supplier;
 import static io.github.furrymileon.overclocked.gpu.GpuSnapshot.Kind.*;
 
 public final class GpuTerrain {
+    private static final boolean SIMULATE_MISMATCH = Boolean.getBoolean("chunkgen.gpu.simulateMismatch");
     private static final Logger LOG = LoggerFactory.getLogger("Chunkgen Overclocked");
     private static final IdentityHashMap<RandomState, World> WORLDS = new IdentityHashMap<>();
     // A successor waits for the previous owner to destroy its Vulkan resources.
@@ -57,7 +58,6 @@ public final class GpuTerrain {
     }
 
     static synchronized void begin(NoiseBasedChunkGenerator generator, RandomState random, Pregeneration.Scope area) {
-        if (GpuStatus.failed()) return;
         if (WORLDS.containsKey(random)) throw new IllegalStateException("Another pregeneration cohort is active");
         var owner = OWNERS.get(random);
         var world = owner != null && owner.generator == generator && owner.resume(area)
@@ -77,7 +77,7 @@ public final class GpuTerrain {
         active = !WORLDS.isEmpty();
         OWNERS.remove(world.random);
         var successor = WORLDS.get(world.random);
-        if (successor != null && !GpuStatus.failed()) start(successor);
+        if (successor != null) start(successor);
     }
 
     static synchronized void end(RandomState random, Pregeneration.Scope area) {
@@ -91,7 +91,7 @@ public final class GpuTerrain {
     static synchronized boolean preparing(RandomState random, Pregeneration.Scope area) {
         var world = WORLDS.get(random);
         return world != null && world.area == area && world.model == null && !world.stopped
-                && !GpuStatus.failed() && System.nanoTime() - world.created < STARTUP_NS;
+                && System.nanoTime() - world.created < STARTUP_NS;
     }
 
     public static synchronized void playerArriving() {
@@ -110,7 +110,7 @@ public final class GpuTerrain {
     }
 
     private static Ticket biome(NoiseBasedChunkGenerator generator, RandomState random, ProtoChunk chunk, GpuSnapshot.Kind kind) {
-        if (GpuStatus.failed() || chunk.getClass() != ProtoChunk.class || chunk.isUpgrading()) return null;
+        if (chunk.getClass() != ProtoChunk.class || chunk.isUpgrading()) return null;
         World world;
         synchronized (GpuTerrain.class) { world = WORLDS.get(random); }
         if (world == null || world.generator != generator) return null;
@@ -142,7 +142,7 @@ public final class GpuTerrain {
     }
 
     public static Ticket claim(NoiseBasedChunkGenerator generator, RandomState random, ProtoChunk chunk, Blender blender) {
-        if (GpuStatus.failed() || !blender.isEmpty() || chunk.isUpgrading() || chunk.getClass() != ProtoChunk.class
+        if (!blender.isEmpty() || chunk.isUpgrading() || chunk.getClass() != ProtoChunk.class
                 || SharedConstants.DEBUG_DISABLE_AQUIFERS || SharedConstants.DEBUG_DISABLE_FLUID_GENERATION
                 || SharedConstants.debugVoidTerrain(chunk.getPos())) return null;
         World world;
@@ -187,13 +187,17 @@ public final class GpuTerrain {
             var request = new Request(input, System.nanoTime(), new CompletableFuture<>());
             if (!world.offer(request)) return fallback(cpu);
             handedOff = true;
+            var validation = world.validation;
+            boolean compare = GpuStatus.check() || validation.checking();
             return request.result.orTimeout(3, TimeUnit.SECONDS).handleAsync((ok, failure) -> {
                 // A timed-out snapshot can still be in the owner's hands. Never pool it.
-                if (failure != null) GpuStatus.disable("terrain dispatch deadline exceeded: " + failure);
+                if (failure != null) GpuStatus.disable(validation, "terrain dispatch deadline exceeded");
                 try {
-                    if (Boolean.TRUE.equals(ok) && !world.stopped && world.area.covers(input.x, input.z) && !GpuStatus.failed()) {
-                        if (input.kind == NOISE) return finishNoise(cpu, factory);
-                        return finishPacked(cpu);
+                    var area = world.area;
+                    if (Boolean.TRUE.equals(ok) && !world.stopped && area != null && area.covers(input.x, input.z)
+                            && validation.failure() == null) {
+                        if (input.kind == NOISE) return finishNoise(cpu, factory, compare);
+                        return finishPacked(cpu, compare);
                     }
                     if (input.kind == TERRAIN) GpuStatus.fallback(1);
                     return cpu.get();
@@ -203,16 +207,22 @@ public final class GpuTerrain {
             }, GlobalExecutors.p0Executor);
         }
 
-        private ChunkAccess finishNoise(Supplier<ChunkAccess> cpu, PalettedContainerFactory factory) {
+        private void compared(String difference) {
+            GpuStatus.compared(world.validation, input.kind, SIMULATE_MISMATCH ? "injected mismatch" : difference);
+        }
+
+        private ChunkAccess finishNoise(Supplier<ChunkAccess> cpu, PalettedContainerFactory factory, boolean compare) {
             if (input.regional != null) {
                 var batch = input.regional;
                 if (!batch.valid()) {
-                    GpuStatus.disable("invalid regional climate leaf");
+                    GpuStatus.disable(world.validation, "invalid regional climate leaf");
                     return cpu.get();
                 }
                 try {
+                    batch.comparing = compare;
                     var result = ScopedValue.where(RegionalClimate.CURRENT, batch).call(cpu::get);
-                    if (batch.resolved == model.quarts) GpuStatus.noise();
+                    if (compare && (batch.mismatch != null || batch.resolved == model.quarts)) compared(batch.mismatch);
+                    if ((!compare || GpuStatus.check()) && batch.resolved == model.quarts) GpuStatus.noise();
                     return result;
                 } finally {
                     batch.bind(null);
@@ -222,53 +232,61 @@ public final class GpuTerrain {
             try {
                 accepted = input.canPublishNoise(model);
             } catch (IllegalArgumentException malformed) {
-                GpuStatus.disable(malformed.getMessage());
+                GpuStatus.disable(world.validation, malformed.getMessage());
                 return cpu.get();
             }
             if (!accepted) return cpu.get();
-            if (GpuStatus.check()) {
-                cpu.get();
+            if (compare) {
+                var result = cpu.get();
                 var noise = chunk.getNoiseBiomeChunk();
                 for (int i = 0; i < input.result.length; i++) {
                     var section = noise.getSection(chunk.getMinSectionY() + (i >>> 6));
                     if (model.biome(section.get(i & 3, (i >>> 4) & 3, (i >>> 2) & 3)) != Byte.toUnsignedInt(input.result[i])) {
-                        GpuStatus.compared(chunk.getPos() + ": noise biome at quart " + i);
-                        return chunk;
+                        compared(chunk.getPos() + ": noise biome at quart " + i);
+                        return result;
                     }
                 }
-                if (model.tree.candidate() != input.lastLeaf) GpuStatus.compared(chunk.getPos() + ": final climate leaf");
-            } else {
-                chunk.fillNoiseBiomesFromNoise(factory, (x, y, z) -> model.biomes.get(Byte.toUnsignedInt(
-                        input.result[(x & 3) | ((z & 3) << 2) | ((y - (model.minY >> 2)) << 4)])));
-                model.tree.advance(input.lastLeaf);
+                compared(model.tree.candidate() != input.lastLeaf ? chunk.getPos() + ": final climate leaf" : null);
+                if (GpuStatus.check()) GpuStatus.noise();
+                return result;
             }
+            chunk.fillNoiseBiomesFromNoise(factory, (x, y, z) -> model.biomes.get(Byte.toUnsignedInt(
+                    input.result[(x & 3) | ((z & 3) << 2) | ((y - (model.minY >> 2)) << 4)])));
+            model.tree.advance(input.lastLeaf);
             GpuStatus.noise();
             return chunk;
         }
 
-        private ChunkAccess finishPacked(Supplier<ChunkAccess> cpu) {
+        private ChunkAccess finishPacked(Supplier<ChunkAccess> cpu, boolean compare) {
             PackedTerrain packed;
             try {
-                packed = new PackedTerrain(input, model);
+                packed = new PackedTerrain(input, model, compare);
             } catch (IllegalArgumentException malformed) {
-                GpuStatus.disable("invalid terrain readback: " + malformed.getMessage());
+                GpuStatus.disable(world.validation, "invalid terrain readback: " + malformed.getMessage());
                 if (input.kind == TERRAIN) GpuStatus.fallback(1);
                 return cpu.get();
             }
             if (input.kind == ZOOM) {
-                if (GpuStatus.check()) {
-                    cpu.get();
-                    if (!packed.matchesBiomes(chunk)) GpuStatus.compared(chunk.getPos() + ": zoomed biomes");
-                } else packed.installBiomes(chunk);
+                if (compare) {
+                    var result = cpu.get();
+                    compared(packed.matchesBiomes(chunk) ? null : chunk.getPos() + ": zoomed biomes");
+                    if (GpuStatus.check()) GpuStatus.zoom();
+                    return result;
+                }
+                packed.installBiomes(chunk);
                 GpuStatus.zoom();
                 return chunk;
             }
-            if (GpuStatus.check()) {
-                cpu.get();
+            if (compare) {
+                var result = cpu.get();
                 Heightmap.primeHeightmaps(chunk, MAPS);
-                String diff = !packed.matchesBiomes(chunk) ? "biome snapshot changed" : packed.difference(chunk);
-                GpuStatus.compared(diff == null ? null : chunk.getPos() + ": " + diff);
-            } else packed.installTerrain(chunk);
+                String diff = GpuStatus.check() && !packed.matchesBiomes(chunk) ? "biome snapshot changed" : packed.difference(chunk);
+                compared(diff == null ? null : chunk.getPos() + ": " + diff);
+                if (GpuStatus.check()) GpuStatus.completed(1);
+                else GpuStatus.fallback(1);
+                return result;
+            }
+            packed.installTerrain(chunk);
             GpuStatus.completed(1);
             return chunk;
         }
@@ -308,6 +326,7 @@ public final class GpuTerrain {
         private final Batch[] flights;
         private final int capacity;
         private volatile TerrainModel model;
+        private GpuValidation validation;
         private volatile Pregeneration.Scope area;
         private volatile boolean stopped;
         private final long created = System.nanoTime();
@@ -345,7 +364,7 @@ public final class GpuTerrain {
             GpuSnapshot input;
             synchronized (this) {
                 Queue queue = queues[kind.ordinal()];
-                if (stopped || area != scope || graphics.cooling()
+                if (stopped || area != scope || validation.failure() != null || graphics.cooling()
                         || queue.admitted >= capacity * (BULK_STORAGE && !scope.online ? flights.length + 1 : 1)) return null;
                 queue.admitted++;
                 input = queue.pool.pollLast();
@@ -371,7 +390,7 @@ public final class GpuTerrain {
         }
 
         synchronized boolean offer(Request request) {
-            if (stopped || GpuStatus.failed() || graphics.cooling() || !area.accepting()) return false;
+            if (stopped || validation.failure() != null || graphics.cooling() || !area.accepting()) return false;
             var waiting = queues[request.input.kind.ordinal()].waiting;
             waiting.addLast(request);
             if (!BULK_STORAGE || waiting.size() == 1 || waiting.size() == capacity) LockSupport.unpark(owner);
@@ -444,24 +463,25 @@ public final class GpuTerrain {
 
         @Override public void run() {
             try {
-                if (stopped || GpuStatus.failed()) return;
+                if (stopped) return;
                 // The registry's identity-set iteration order is not stable across JVMs.
                 // Keep emitted masks (and therefore the driver cache key) reproducible.
                 var biomes = generator.getBiomeSource().possibleBiomes().stream()
                         .sorted(Comparator.comparing(b -> b.unwrapKey()
                                 .orElseThrow(() -> new IllegalArgumentException("unregistered terrain biome")).identifier()))
                         .toList();
-                try (var live = new GpuHarness(GpuStatus.vendor(), generator, random, biomes, capacity, flights.length);
+                try (var live = new GpuHarness(GpuStatus.vendor(), generator, random, biomes, capacity, flights.length,
+                        plainClimate, BULK_STORAGE, check -> validation = check);
                      var probe = live.device.graphicsProbe(); var trace = trace()) {
-                    if (stopped || area.blocked() || GpuStatus.failed()) return;
+                    if (stopped || area.blocked() || validation.failure() != null) return;
                     var pipeline = live.pipeline;
-                    GpuStatus.ready(random, live.device.name(), pipeline.deviceBytes(), pipeline.stagingBytes());
+                    GpuStatus.ready(random, live.device.name(), pipeline.deviceBytes(), pipeline.stagingBytes(), validation);
                     LOG.info("GPU terrain ready: {}, transfer queues {}, {} slots, {}/{} material rules, climate tree {}",
                             live.device.name(), live.device.transferQueues(), flights.length,
                             live.model.surface.supportedRules(), live.model.surface.totalRules(),
                             live.model.regional != null || plainClimate && live.model.tree != null && !live.model.namespaced);
                     model = live.model;
-                    while (!stopped && !GpuStatus.failed()) {
+                    while (!stopped && validation.failure() == null) {
                         long idle = parked();
                         if (idle > 0) LockSupport.parkNanos(this, idle);
                         else if (idle < 0) break;
@@ -473,11 +493,18 @@ public final class GpuTerrain {
                         }
                     }
                 }
+            } catch (io.github.furrymileon.overclocked.gpu.vk.Vk.Unavailable unavailable) {
+                GpuStatus.unavailable(unavailable.getMessage());
+            } catch (io.github.furrymileon.overclocked.gpu.vk.Vk.Failure failure) {
+                if (failure.result == io.github.furrymileon.overclocked.gpu.vk.Vk.OUT_OF_DEVICE_MEMORY
+                        || failure.result == io.github.furrymileon.overclocked.gpu.vk.Vk.INCOMPATIBLE_DRIVER) {
+                    GpuStatus.unavailable(failure.getMessage());
+                } else GpuStatus.disable(validation, failure.getMessage());
             } catch (IllegalArgumentException unsupported) {
-                if (model == null) LOG.info("GPU terrain using CPU for this generator: {}", unsupported.getMessage());
-                else GpuStatus.disable(unsupported.toString());
+                if (validation == null) GpuStatus.unavailable(unsupported.getMessage());
+                else GpuStatus.disable(validation, unsupported.toString());
             } catch (RuntimeException | IOException | LinkageError | OutOfMemoryError failure) {
-                GpuStatus.disable(failure.toString());
+                GpuStatus.disable(validation, failure.toString());
             } finally {
                 stop();
                 GpuStatus.released(random);
@@ -534,7 +561,7 @@ public final class GpuTerrain {
                 }
                 delay = Math.min(delay, wait);
             }
-            if (delay == 0 || stopped || GpuStatus.failed()) return;
+            if (delay == 0 || stopped || validation.failure() != null) return;
             if (pending >= 0) live.await(pending, Math.min(delay, 150_000));
             else LockSupport.parkNanos(this, Math.min(delay, 250_000_000));
         }

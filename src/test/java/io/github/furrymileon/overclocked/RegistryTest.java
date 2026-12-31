@@ -3,6 +3,8 @@ package io.github.furrymileon.overclocked;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassWriter;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -127,31 +129,42 @@ class RegistryTest {
         assertTrue(failures.get("first").contains("Broken"));
     }
 
-    @Test void gpuTerrainRequiresExplicitOptIn() {
+    @Test void gpuModesDefaultToEmptyServerAndAcceptLegacyValues() {
         var config = new Properties();
-        var defaults = registry(VERSION, ORIGINAL, false, config);
-        assertFalse(defaults.enabled(Registry.GPU_TERRAIN));
-        assertFalse(defaults.mixins.contains(Registry.GPU_TERRAIN));
-        assertTrue(defaults.enabled("first"));
+        assertEquals(Registry.GpuMode.EMPTY_SERVER, registry(VERSION, ORIGINAL, false, config).gpuMode);
+        var cases = Map.of("1", Registry.GpuMode.OFF, "2", Registry.GpuMode.EMPTY_SERVER,
+                "3", Registry.GpuMode.WITH_PLAYERS, "off", Registry.GpuMode.OFF, "empty-server", Registry.GpuMode.EMPTY_SERVER,
+                "with-players", Registry.GpuMode.WITH_PLAYERS, "true", Registry.GpuMode.EMPTY_SERVER,
+                "false", Registry.GpuMode.OFF, "garbage", Registry.GpuMode.OFF);
+        cases.forEach((value, mode) -> {
+            config.setProperty(Registry.GPU_TERRAIN, value);
+            var loaded = registry(VERSION, ORIGINAL, false, config);
+            assertEquals(mode, loaded.gpuMode, value);
+            assertEquals(mode != Registry.GpuMode.OFF, loaded.enabled(Registry.GPU_TERRAIN), value);
+        });
+    }
 
-        config.setProperty(Registry.GPU_TERRAIN, "true");
-        var enabled = registry(VERSION, ORIGINAL, false, config);
-        assertTrue(enabled.enabled(Registry.GPU_TERRAIN));
-        assertTrue(enabled.mixins.contains(Registry.GPU_TERRAIN));
-        assertFalse(enabled.gpuCheck);
-        assertEquals(0, enabled.gpuVendor);
-        assertEquals(Registry.GpuMode.EMPTY_SERVER, enabled.gpuMode);
-
-        config.setProperty(Registry.GPU_TERRAIN, "with-players");
-        var online = registry(VERSION, ORIGINAL, false, config);
-        assertTrue(online.enabled(Registry.GPU_TERRAIN));
-        assertEquals(Registry.GpuMode.WITH_PLAYERS, online.gpuMode);
-
-        config.setProperty(Registry.GPU_TERRAIN, "typo");
-        assertFalse(registry(VERSION, ORIGINAL, false, config).enabled(Registry.GPU_TERRAIN));
-
-        config.setProperty(Registry.GPU_TERRAIN, "false");
-        assertFalse(registry(VERSION, ORIGINAL, false, config).enabled(Registry.GPU_TERRAIN));
+    @Test void fillsMissingGpuConfigButLeavesExistingValuesUntouched(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        var path = dir.resolve("overclocked.properties");
+        var groups = new Registry.Group[]{group("test", "()I")};
+        String block = """
+                gpu.terrain=2
+                # 1 = off, CPU only
+                # 2 = Chunky uses the graphics card while nobody is online (default)
+                # 3 = Chunky also uses it with players online and in singleplayer
+                """;
+        assertEquals("2", Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
+        assertTrue(Files.readString(path).endsWith(block));
+        String existing = "# Site setting\r\ntest=false";
+        Files.writeString(path, existing);
+        assertEquals("2", Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
+        assertEquals(existing + "\n\n" + block, Files.readString(path));
+        for (String value : List.of("with-players", "1", "garbage")) {
+            String content = existing + "\r\ngpu.terrain=" + value;
+            Files.writeString(path, content);
+            assertEquals(value, Overclocked.readConfig(path, groups).getProperty(Registry.GPU_TERRAIN));
+            assertEquals(content, Files.readString(path));
+        }
     }
 
     @Test void gpuVendorSelectionDoesNotFallBackToAnotherAdapterOnInvalidInput() {

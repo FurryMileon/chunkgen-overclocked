@@ -27,15 +27,16 @@ final class Registry {
     }
     enum State { ON, OFF, SUSPENDED }
     enum GpuMode {
-        OFF("off"), EMPTY_SERVER("empty-server"), WITH_PLAYERS("with-players");
-        final String option;
-        GpuMode(String option) { this.option = option; }
+        OFF("1 (off, CPU only)"), EMPTY_SERVER("2 (empty server only)"),
+        WITH_PLAYERS("3 (with players and in singleplayer)");
+        final String description;
+        GpuMode(String description) { this.description = description; }
 
         static GpuMode read(Properties switches) {
-            return switch (switches.getProperty(GPU_TERRAIN, "off").trim().toLowerCase(java.util.Locale.ROOT)) {
-                case "off", "false" -> OFF;
-                case "empty-server", "true" -> EMPTY_SERVER;
-                case "with-players" -> WITH_PLAYERS;
+            return switch (switches.getProperty(GPU_TERRAIN, "2").trim().toLowerCase(java.util.Locale.ROOT)) {
+                case "1", "off", "false" -> OFF;
+                case "2", "empty-server", "true" -> EMPTY_SERVER;
+                case "3", "with-players" -> WITH_PLAYERS;
                 default -> null;
             };
         }
@@ -61,7 +62,10 @@ final class Registry {
         String c2me = installed.version("c2me");
         newerC2me = isNewer(c2me) ? c2me : null;
         gpuCheck = Boolean.parseBoolean(switches.getProperty(GPU_CHECK, "false").trim());
-        gpuMode = newerC2me == null ? java.util.Objects.requireNonNullElse(GpuMode.read(switches), GpuMode.OFF) : GpuMode.OFF;
+        var mode = GpuMode.read(switches);
+        if (mode == null) org.slf4j.LoggerFactory.getLogger("Chunkgen Overclocked")
+                .warn("Invalid gpu.terrain: expected 1, 2, or 3. Using {}.", GpuMode.OFF.description);
+        gpuMode = newerC2me == null && mode != null ? mode : GpuMode.OFF;
         int vendor = parseVendor(switches.getProperty(GPU_VENDOR, "0"));
         gpuVendor = vendor < 0 ? 0 : vendor;
         for (var group : groups) {
@@ -98,7 +102,7 @@ final class Registry {
                 case "lithostitched.density-volumes" -> enabled("c2me.dfc") ? null : "requires the density compiler";
                 case "terrablender.material-sequences" -> enabled("c2me.surface") ? null : "requires the surface compiler";
                 case "chunky.login-yield" -> enabled("chunky.pregeneration") ? null : "requires Chunky pregeneration";
-                case "gpu.chunky-players" -> gpuMode != GpuMode.WITH_PLAYERS ? "requires gpu.terrain=with-players"
+                case "gpu.chunky-players" -> gpuMode != GpuMode.WITH_PLAYERS ? "requires gpu.terrain=3 (with players and in singleplayer)"
                         : !enabled(GPU_TERRAIN) || !enabled("chunky.pregeneration") ? "requires Vulkan and Chunky pregeneration" : null;
                 default -> null;
             };
@@ -175,7 +179,7 @@ final class Registry {
         }
         if (group.id.equals(GPU_TERRAIN)) {
             var mode = GpuMode.read(switches);
-            if (mode == null) return new Status(group, State.OFF, "expected off, empty-server or with-players");
+            if (mode == null) return new Status(group, State.OFF, "invalid gpu.terrain");
             if (mode == GpuMode.OFF) return new Status(group, State.OFF, "disabled in config");
         } else if (!Boolean.parseBoolean(switches.getProperty(group.id, group.defaultSwitch()).trim())) {
             return new Status(group, State.OFF, "disabled in config");

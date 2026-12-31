@@ -17,12 +17,22 @@ public final class Vk {
     public static final int API_1_2 = (1 << 22) | (2 << 12);
     public static final int SUCCESS = 0, NOT_READY = 1, TIMEOUT = 2, INCOMPLETE = 5, DEVICE_LOST = -4;
     private static SymbolLookup library;
+    public static final int OUT_OF_DEVICE_MEMORY = -2, INCOMPATIBLE_DRIVER = -9;
+
+    public static final class Unavailable extends IllegalStateException {
+        public Unavailable(String reason) { super(reason); }
+    }
+
+    public static final class Failure extends IllegalStateException {
+        public final int result;
+        Failure(String reason, int result) { super(reason); this.result = result; }
+    }
 
     private static synchronized SymbolLookup library() {
         if (library != null) return library;
         String os = System.getProperty("os.name");
         if (ADDRESS.byteSize() != 8 || !(os.equals("Linux") || os.startsWith("Windows"))) {
-            throw new IllegalStateException("Vulkan requires a 64-bit Linux or Windows JVM");
+            throw new Unavailable("Vulkan requires a 64-bit Linux or Windows JVM");
         }
         String file = os.equals("Linux") ? "libvulkan.so.1" : "vulkan-1.dll";
         try {
@@ -35,7 +45,7 @@ public final class Vk {
                     primary.addSuppressed(fallback);
                 }
             }
-            throw new IllegalStateException("Cannot load the Vulkan loader " + file, primary);
+            throw new Unavailable("Vulkan loader not installed");
         }
     }
 
@@ -50,7 +60,7 @@ public final class Vk {
             destroyInstance = downcall(symbol(symbols, "vkDestroyInstance"), "v pp");
             createInstance = command(arena, NULL, "vkCreateInstance", "i ppp");
             MemorySegment address = address(arena, NULL, "vkEnumerateInstanceVersion");
-            if (address.equals(NULL)) throw new IllegalStateException("Vulkan loader does not support Vulkan 1.2");
+            if (address.equals(NULL)) throw new Unavailable("Vulkan loader does not support Vulkan 1.2");
             enumerateInstanceVersion = downcall(address, "i p");
         }
 
@@ -209,7 +219,7 @@ public final class Vk {
             case 1000297000 -> "VK_PIPELINE_COMPILE_REQUIRED";
             default -> "VkResult";
         };
-        return new IllegalStateException(command + ": " + name + " (" + result + ')');
+        return new Failure(command + ": " + name + " (" + result + ')', result);
     }
 
     public static IllegalStateException failure(String operation, Throwable cause) {

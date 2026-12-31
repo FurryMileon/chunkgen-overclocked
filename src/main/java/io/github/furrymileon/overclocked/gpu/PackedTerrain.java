@@ -58,15 +58,15 @@ public final class PackedTerrain {
 
     /** The slice and biome ID table must stay unchanged while this view is in use. */
     public PackedTerrain(ByteBuffer words, List<BlockState> blocks, List<Holder<Biome>> biomes, int minY, int height) {
-        this(words, blocks, biomes, minY, height, null);
+        this(words, blocks, biomes, minY, height, null, true, true);
     }
 
-    PackedTerrain(GpuSnapshot snapshot, TerrainModel model) {
-        this(snapshot.bytes(), model.palette, model.biomes, model.minY, model.height, snapshot.kind);
+    PackedTerrain(GpuSnapshot snapshot, TerrainModel model, boolean compare) {
+        this(snapshot.bytes(), model.palette, model.biomes, model.minY, model.height, snapshot.kind, GpuStatus.check(), compare);
     }
 
     private PackedTerrain(ByteBuffer words, List<BlockState> blocks, List<Holder<Biome>> biomes,
-                          int minY, int height, GpuSnapshot.Kind kind) {
+                          int minY, int height, GpuSnapshot.Kind kind, boolean extended, boolean strict) {
         if (height <= 0 || ((minY | height) & 15) != 0 || minY < Short.MIN_VALUE
                 || (long) minY + height > Short.MAX_VALUE) {
             throw new IllegalArgumentException("Unsupported packed terrain bounds: minY=" + minY + ", height=" + height);
@@ -74,9 +74,8 @@ public final class PackedTerrain {
         int sectionCount = height / 16;
         live = kind != null;
         boolean zoom = kind == GpuSnapshot.Kind.ZOOM;
-        boolean strict = !live || GpuStatus.check();
         int heightOffset = live ? 0 : sectionCount * QUARTS_PER_SECTION;
-        int stride = zoom ? ZOOM_WORDS : strict ? SECTION_WORDS : BIOME_WORD + MARK_WORDS;
+        int stride = zoom ? ZOOM_WORDS : extended ? SECTION_WORDS : BIOME_WORD + MARK_WORDS;
         int columns = zoom ? 0 : COLUMNS;
         int bytes = heightOffset + (columns + sectionCount * stride) * Integer.BYTES;
         if (words.remaining() != bytes) {
@@ -109,7 +108,7 @@ public final class PackedTerrain {
             int biomeOffset = zoom ? offset : offset + BIOME_WORD * Integer.BYTES;
             sections[i] = new Section(
                     zoom ? null : readPalette(offset, BIOME_WORD, 4, blocks, i, "block", strict),
-                    zoom || strict ? readPalette(biomeOffset, ZOOM_WORDS, 1, biomes, i, "biome", strict) : null,
+                    zoom || extended ? readPalette(biomeOffset, ZOOM_WORDS, 1, biomes, i, "biome", strict) : null,
                     offset + (stride - MARK_WORDS) * Integer.BYTES);
             if (live && !zoom) validateCounts(sections[i].blocks(), i, strict);
         }

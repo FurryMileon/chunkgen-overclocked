@@ -50,7 +50,11 @@ public final class Overclocked {
     }
 
     public static String gpuMode() {
-        return registry().gpuMode.option;
+        return registry().gpuMode.description;
+    }
+
+    public static boolean gpuPlayersRequested() {
+        return registry().gpuMode == Registry.GpuMode.WITH_PLAYERS;
     }
 
     public static int gpuVendor() {
@@ -127,26 +131,41 @@ public final class Overclocked {
             throw new UncheckedIOException(e);
         }
         var path = loader.getConfigDir().resolve(ID + ".properties");
-        Properties config = new Properties();
+        Properties config;
         try {
-            if (Files.exists(path)) {
-                try (var reader = Files.newBufferedReader(path)) { config.load(reader); }
-            } else {
-                StringBuilder defaults = new StringBuilder("# Set a group to true or false. Restart after editing.\n");
-                for (var group : groups) {
-                    if (!group.id().startsWith("gpu.")) {
-                        defaults.append(group.id()).append('=').append(group.defaultSwitch()).append('\n');
-                    }
-                }
-                defaults.append("\n# Vulkan terrain during Chunky pregeneration: off, empty-server or with-players.\n");
-                defaults.append(Registry.GPU_TERRAIN).append("=off\n");
-                Files.createDirectories(path.getParent());
-                Files.writeString(path, defaults);
-            }
+            config = readConfig(path, groups);
         } catch (IOException | IllegalArgumentException e) {
             LOG.error("Cannot read or create {}: {}", path, e.getMessage());
+            config = new Properties();
             for (var group : groups) config.setProperty(group.id(), "false");
+            config.setProperty(Registry.GPU_TERRAIN, "1");
         }
         return startup = new Inputs(groups, installation, config);
+    }
+
+    static Properties readConfig(java.nio.file.Path path, Registry.Group[] groups) throws IOException {
+        String gpu = """
+                gpu.terrain=2
+                # 1 = off, CPU only
+                # 2 = Chunky uses the graphics card while nobody is online (default)
+                # 3 = Chunky also uses it with players online and in singleplayer
+                """;
+        var config = new Properties();
+        if (Files.exists(path)) {
+            try (var reader = Files.newBufferedReader(path)) { config.load(reader); }
+            if (config.containsKey(Registry.GPU_TERRAIN)) return config;
+            Files.writeString(path, "\n\n" + gpu, java.nio.file.StandardOpenOption.APPEND);
+        } else {
+            StringBuilder defaults = new StringBuilder("# Set a group to true or false. Restart after editing.\n");
+            for (var group : groups) {
+                if (!group.id().startsWith("gpu.")) {
+                    defaults.append(group.id()).append('=').append(group.defaultSwitch()).append('\n');
+                }
+            }
+            Files.createDirectories(path.toAbsolutePath().getParent());
+            Files.writeString(path, defaults.append('\n').append(gpu), java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
+        config.setProperty(Registry.GPU_TERRAIN, "2");
+        return config;
     }
 }

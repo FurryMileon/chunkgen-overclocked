@@ -2,7 +2,6 @@ package io.github.furrymileon.overclocked.mixin.gpu;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import io.github.furrymileon.overclocked.gpu.GpuStatus;
 import io.github.furrymileon.overclocked.gpu.GpuTerrain;
 import io.github.furrymileon.overclocked.gpu.RegionalClimate;
 import net.minecraft.world.level.biome.BiomeManager;
@@ -38,7 +37,7 @@ abstract class NoiseBiomesMixin {
                                                  int w, int h, int l, Operation<NoiseBiomeResolver> original) {
         var batch = RegionalClimate.current(source, x, y, z, w, h, l);
         if (batch == null) return original.call(source, sampler, x, y, z, w, h, l);
-        if (!GpuStatus.check()) return batch.bind(null);
+        if (!batch.comparing()) return batch.bind(null);
         var resolver = original.call(source, sampler, x, y, z, w, h, l);
         batch.verifyVolume(sampler);
         return batch.bind(resolver);

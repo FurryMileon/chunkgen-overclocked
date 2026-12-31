@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.furrymileon.overclocked.climate.QuartPoints;
-import io.github.furrymileon.overclocked.gpu.GpuStatus;
 import io.github.furrymileon.overclocked.gpu.RegionalClimate;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
@@ -21,7 +20,7 @@ abstract class QuartMixin {
     private NoiseBiomeResolver overclocked$bounded(BiomeSource source, Climate.Sampler sampler,
             int x, int y, int z, int w, int h, int l, Operation<NoiseBiomeResolver> call) {
         var batch = RegionalClimate.current(source, x, y, z, w, h, l);
-        if (batch != null && !GpuStatus.check()) return batch.bind(null);
+        if (batch != null && !batch.comparing()) return batch.bind(null);
         var original = call.call(source, sampler, x, y, z, w, h, l);
         if (batch != null) {
             batch.verifyVolume(sampler);

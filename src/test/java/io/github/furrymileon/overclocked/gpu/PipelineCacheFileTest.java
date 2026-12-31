@@ -38,6 +38,30 @@ class PipelineCacheFileTest {
         assertNull(cache(71, 123).read());
     }
 
+    @Test void provesEachActiveStageAndRemembersRejectionForOnlyThatCombination() {
+        int required = (1 << GpuSnapshot.Kind.values().length) - 1;
+        var installed = cache(71, 123);
+        var file = installed.validation(uuid, uuid, "1.2.2", 0xff, true, required);
+        var validation = new GpuValidation(file, required);
+        for (int i = 0; i < GpuValidation.WITNESSES; i++) {
+            validation.matched(GpuSnapshot.Kind.NOISE);
+            validation.matched(GpuSnapshot.Kind.TERRAIN);
+        }
+        assertTrue(validation.checking(), "Biome zoom has not passed");
+        assertTrue(new GpuValidation(file, required).checking(), "An interrupted check must not be trusted");
+        for (int i = 0; i < GpuValidation.WITNESSES; i++) validation.matched(GpuSnapshot.Kind.ZOOM);
+        assertFalse(new GpuValidation(file, required).checking());
+
+        assertTrue(validation.reject("mismatch"));
+        assertFalse(validation.reject("already rejected"));
+        assertEquals("mismatch", new GpuValidation(file, required).failure());
+        var otherDevice = uuid.clone();
+        otherDevice[0] = 1;
+        assertNull(new GpuValidation(installed.validation(otherDevice, uuid, "1.2.2", 0xff, true, required), required).failure());
+        assertNull(new GpuValidation(installed.validation(uuid, uuid, "1.2.3", 0xff, true, required), required).failure());
+        assertNull(new GpuValidation(cache(72, 123).validation(uuid, uuid, "1.2.2", 0xff, true, required), required).failure());
+    }
+
     @Test void rejectsWrongDeviceDamagedOrInterruptedWrites() throws IOException {
         var cache = cache(71, 123);
         cache.write(blob(23));
