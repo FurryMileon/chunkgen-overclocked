@@ -48,10 +48,10 @@ These runs warmed up on 6,161 chunks and timed the next 24,947, including the fi
 
 | Saved chunks per second | Driver | Stock | Overclocked CPU | Overclocked GPU | GA2 CPU | GA2 GPU |
 |---|---|---:|---:|---:|---:|---:|
-| Plain | Chunky | 1,603 | 5,104.7 | 5,479.4 | 2,824 | 3,588 |
-| Plain | Square harness | — | 5,117.5 | 5,956.6 | 2,794 | 3,937 |
-| Worldgen pack | Chunky | — | 2,437.5 | 3,416.1 | 1,560 | 2,663 |
-| Worldgen pack | Square harness | — | 2,480.4 | 3,690.6 | 1,535 | 2,737 |
+| Plain | Chunky | 1,603 | 5,105 | 5,479 | 2,824 | 3,588 |
+| Plain | Square harness | — | 5,118 | 5,957 | 2,794 | 3,937 |
+| Worldgen pack | Chunky | — | 2,438 | 3,416 | 1,560 | 2,663 |
+| Worldgen pack | Square harness | — | 2,480 | 3,691 | 1,535 | 2,737 |
 
 </details>
 

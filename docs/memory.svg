@@ -1,10 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="211" viewBox="0 0 760 211" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="title">
-<title id="title">Peak server process memory on CPU and RTX 5080</title>
-<text x="0" y="20" font-size="16" font-weight="600" fill="#7d8590">Peak server process memory (GiB)</text>
-<text x="0" y="56" font-size="14" font-weight="600" fill="#7d8590">Plain world</text>
-<text x="196" y="81" font-size="13" text-anchor="end" fill="#7d8590">CPU</text><rect x="206" y="66" width="207" height="21" rx="4" fill="#8b949e"/><text x="421" y="81" font-size="13" font-weight="600" fill="#7d8590">6.65</text>
-<text x="196" y="108" font-size="13" text-anchor="end" fill="#7d8590">RTX 5080</text><rect x="206" y="93" width="253" height="21" rx="4" fill="#2f81f7"/><text x="467" y="108" font-size="13" font-weight="600" fill="#2f81f7">8.11</text>
-<text x="0" y="144" font-size="14" font-weight="600" fill="#7d8590">142 server mods</text>
-<text x="196" y="169" font-size="13" text-anchor="end" fill="#7d8590">CPU</text><rect x="206" y="154" width="367" height="21" rx="4" fill="#8b949e"/><text x="581" y="169" font-size="13" font-weight="600" fill="#7d8590">11.78</text>
-<text x="196" y="196" font-size="13" text-anchor="end" fill="#7d8590">RTX 5080</text><rect x="206" y="181" width="400" height="21" rx="4" fill="#2f81f7"/><text x="614" y="196" font-size="13" font-weight="600" fill="#2f81f7">12.84</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="298" viewBox="0 0 840 298" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-labelledby="title">
+<title id="title">Peak server memory, GiB. Less is better. Whole server process with a 10 GiB Java heap.</title>
+<style>.bg{fill:#ffffff;stroke:#d1d9e0}.t{fill:#1f2328}.m{fill:#59636e}.k{fill:#f1f3f6}.l{stroke:#d1d9e0}@media(prefers-color-scheme:dark){.bg{fill:#0d1117;stroke:#30363d}.t{fill:#f0f6fc}.m{fill:#9198a1}.k{fill:#171c24}.l{stroke:#30363d}}</style>
+<defs><linearGradient id="cpu"><stop stop-color="#2dd4bf"/><stop offset="1" stop-color="#0d9488"/></linearGradient><linearGradient id="gpu"><stop stop-color="#3b82f6"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs>
+<rect class="bg" x=".5" y=".5" width="839" height="297" rx="12"/>
+<text class="t" x="28" y="38" font-size="20" font-weight="700">Peak server memory, GiB</text>
+<text class="m" x="28" y="58" font-size="13">Less is better. Whole server process with a 10 GiB Java heap.</text>
+<text class="t" x="28" y="86" font-size="15" font-weight="600">Plain world<tspan class="m" font-size="13" font-weight="400" dx="8"></tspan></text>
+<text class="m" x="164" y="118" font-size="13" text-anchor="end">CPU</text><rect class="k" x="176" y="100" width="470" height="26" rx="6"/><rect x="176" y="100" width="243.4" height="26" rx="6" fill="url(#cpu)"/><text class="t" x="660" y="118" font-size="15" font-weight="700">6.7</text>
+<text class="m" x="164" y="151" font-size="13" text-anchor="end">RTX 5080</text><rect class="k" x="176" y="133" width="470" height="26" rx="6"/><rect x="176" y="133" width="296.9" height="26" rx="6" fill="url(#gpu)"/><text class="t" x="660" y="151" font-size="15" font-weight="700">8.1</text>
+<line class="l" x1="28" x2="812" y1="168" y2="168"/>
+<text class="t" x="28" y="198" font-size="15" font-weight="600">142 server mods<tspan class="m" font-size="13" font-weight="400" dx="8"></tspan></text>
+<text class="m" x="164" y="230" font-size="13" text-anchor="end">CPU</text><rect class="k" x="176" y="212" width="470" height="26" rx="6"/><rect x="176" y="212" width="431.2" height="26" rx="6" fill="url(#cpu)"/><text class="t" x="660" y="230" font-size="15" font-weight="700">11.8</text>
+<text class="m" x="164" y="263" font-size="13" text-anchor="end">RTX 5080</text><rect class="k" x="176" y="245" width="470" height="26" rx="6"/><rect x="176" y="245" width="470.0" height="26" rx="6" fill="url(#gpu)"/><text class="t" x="660" y="263" font-size="15" font-weight="700">12.8</text>
 </svg>
