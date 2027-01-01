@@ -54,7 +54,8 @@ public final class OreKernel {
             "getTopYInclusive", "countVerticalSections")
             & WorldgenMixins.unmodified(ChunkSectionCache.class, BlockReplacement.class);
     private static final boolean PLAIN_GEOMETRY = WorldgenMixins.unmodified(MathHelper.class,
-            "lerp", "sin", "magnitude", "square", "floor", "ceil");
+            "lerp", "magnitude", "square", "floor", "ceil");
+    private static final boolean PLAIN_SINE = WorldgenMixins.unmodifiedForCaching(MathHelper.class, "sin");
     private static final Direction[] DIRECTIONS = Direction.values();
     private static final ThreadLocal<Slot> POOL = ThreadLocal.withInitial(Slot::new);
 
@@ -110,7 +111,8 @@ public final class OreKernel {
         double minRadius = Double.POSITIVE_INFINITY, maxRadius = 0.0;
         for (int i = 0; i < size; i++) {
             double sample = random.nextDouble() * size / 16.0;
-            double radius = (steps.sineFactors[i] * sample + 1.0) / 2.0;
+            float sine = PLAIN_SINE ? steps.sineFactors[i] : sineFactor(steps.fractions[i]);
+            double radius = (sine * sample + 1.0) / 2.0;
             data[i * 4 + 3] = radius;
             minRadius = Math.min(minRadius, radius);
             maxRadius = Math.max(maxRadius, radius);
@@ -140,6 +142,10 @@ public final class OreKernel {
         return maxRadius;
     }
 
+    private static float sineFactor(float step) {
+        return MathHelper.sin((float) Math.PI * step) + 1.0F;
+    }
+
     private record Steps(float[] fractions, float[] sineFactors) {
         static final Steps[] BY_SIZE = build();
 
@@ -150,7 +156,7 @@ public final class OreKernel {
                 for (int i = 0; i < size; i++) {
                     float step = (float) i / size;
                     fractions[i] = step;
-                    sineFactors[i] = MathHelper.sin((float) Math.PI * step) + 1.0F;
+                    if (PLAIN_SINE) sineFactors[i] = sineFactor(step);
                 }
                 result[size] = new Steps(fractions, sineFactors);
             }

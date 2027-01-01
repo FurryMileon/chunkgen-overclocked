@@ -29,7 +29,6 @@ import net.minecraft.block.BlockState;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.collection.EmptyPaletteStorage;
-import net.minecraft.util.collection.IdList;
 import net.minecraft.util.collection.Int2ObjectBiMap;
 import net.minecraft.util.collection.PackedIntegerArray;
 import net.minecraft.util.math.BlockPos;
@@ -60,7 +59,6 @@ public final class FeatureReads {
             "getBlockStateContainer")
             & WorldgenMixins.unmodified(PalettedContainer.class, "get")
             & WorldgenMixins.unmodified(PaletteProvider.class, "computeIndex", "getSideLength", "getIdList")
-            & WorldgenMixins.unmodified(IdList.class, "get")
             & WorldgenMixins.unmodified(BlockState.class, "getBlock", "getRegistryEntry", "getFluidState", "isAir",
             "isSolid", "is", "isIn")
             & WorldgenMixins.unmodified(Block.class, "getRegistryEntry", "getDefaultState")

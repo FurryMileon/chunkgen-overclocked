@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'io.github.furrymileon'
-version = '1.2.4'
+version = '1.2.5'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def pin = { name, url, sha256 ->

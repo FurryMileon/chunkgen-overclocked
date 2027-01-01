@@ -65,7 +65,7 @@ final class RockSpans {
             && WorldgenMixins.unmodified(TagMatchRuleTest.class, "test", "tag")
             & WorldgenMixins.unmodifiedIncludingAdditions(RegistryEntry.Reference.class)
             & WorldgenMixins.unmodified(ReferenceOpenHashSet.class)
-            & WorldgenMixins.unmodified(BlockState.class, "hasRandomTicks", "getOpacity", "getLuminance", "hasSidedTransparency")
+            & WorldgenMixins.unmodified(BlockState.class, "getOpacity", "getLuminance", "hasSidedTransparency")
             & WorldgenMixins.unmodified(ChunkLightProvider.class, "needsLightUpdate")
             & WorldgenMixins.unmodified(PillarBlock.class, "getRegistryEntry")
             & SectionWrites.SUPPORTED & !SectionWrites.WATCHED

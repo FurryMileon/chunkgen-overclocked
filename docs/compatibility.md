@@ -20,6 +20,8 @@ With newer C2ME builds, the storage and scheduler shortcuts, worker override, Ch
 - Region reads and biome palettes use holder identity, so changes to a holder's `equals` or `hashCode` alone do not disable those shortcuts. Checks still reject changes to the holder methods the shortcuts rely on.
 - A validator in the palette packet writer can still throw on an invalid ID without disabling disk palette packing or world generation shortcuts. Redirects that change the ID or its inputs still suspend the affected shortcuts.
 - With a foreign holder lookup, the scheduler reuses a neighborhood only when both generation stages have all of its holders pinned. Map lookups that are needed still take the original path.
+- A hook that waits for a condition of its own, such as ViaFabricPlus changing sine and cosine only on old servers, does not suspend anything while the condition is false. Overclocked asks the same condition before it uses the cave and snow shortcuts, and runs the original code while it holds.
+- These client mods run without suspending a generation group: AsyncParticles, Axiom, Carpet Org Addition, CombatEdit, CreativeCore, Entity Culling, FancyMenu, Freecam, Lychee, Polymer, Sodium and ViaFabricPlus.
 - When a mod changes a terrain height or base-column query, `c2me.mod-calls` calls the original method every time rather than caching its result. The status lists the mod. Block, biome and shape shortcuts stay available.
 
 ## Known problems

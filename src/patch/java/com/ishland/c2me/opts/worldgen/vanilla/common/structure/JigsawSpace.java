@@ -48,7 +48,8 @@ public final class JigsawSpace {
             & WorldgenMixins.forwardsOperationChain(CHAIN, "c2me.structure",
                     StructurePoolBasedGenerator.StructurePoolGenerator.class, "generatePiece")
             && WorldgenMixins.unmodified(StructurePoolBasedGenerator.ShapedPoolStructurePiece.class, "<init>")
-            && WorldgenMixins.unmodified(VoxelShapes.class, VoxelShape.class, ArrayVoxelShape.class,
+            && WorldgenMixins.unmodifiedShapeJoins(VoxelShapes.class)
+            && WorldgenMixins.unmodified(VoxelShape.class, ArrayVoxelShape.class,
                     SimpleVoxelShape.class, VoxelSet.class, BitSetVoxelSet.class, BooleanBiFunction.class,
                     DisjointPairList.class, FractionalDoubleList.class, FractionalPairList.class,
                     IdentityPairList.class, SimplePairList.class)

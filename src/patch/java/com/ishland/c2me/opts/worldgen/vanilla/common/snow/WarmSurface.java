@@ -48,6 +48,8 @@ import net.minecraft.world.chunk.ProtoChunk;
 import net.minecraft.world.chunk.SingularPalette;
 import net.minecraft.world.gen.feature.FreezeTopLayerFeature;
 
+import java.util.function.BooleanSupplier;
+
 public final class WarmSurface {
     private WarmSurface() {}
 
@@ -78,18 +80,19 @@ public final class WarmSurface {
             & WorldgenMixins.unmodified(ProtoChunk.class, "getBiome", "sampleHeightmap", "hasHeightmap", "getOrPopulateHeightmap")
             & WorldgenMixins.unmodified(ChunkSection.class, "getBiome", "getBiomeContainer")
             & WorldgenMixins.unmodified(Heightmap.class, "get", "toIndex")
-            & WorldgenMixins.unmodifiedExcept("net.caffeinemc.mods.lithium.mixin.world.chunk_ticking.spread_ice.BiomeMixin"::equals,
-                    Biome.class, "canSetIce")
+            & WorldgenMixins.unmodifiedWhileIdle(Biome.class, "canSetIce")
             & WorldgenMixins.unmodified(Biome.class, "canSetSnow", "doesNotSnow", "getTemperature",
                     "computeTemperature", "hasPrecipitation", "isCold", "<clinit>")
             & WorldgenMixins.unmodified(Biome.TemperatureModifier.class, Biome.TemperatureModifier.NONE.getClass(),
                     Biome.TemperatureModifier.FROZEN.getClass(), NoiseSampler.class, SimplexNoiseSampler.class,
                     LatticedNoiseSampler.class, CompositeNoiseSampler.class)
             & (Biome.TemperatureModifier.values().length == 2);
+    private static final BooleanSupplier OTHER_BIOMES = WorldgenMixins.activity(Biome.class);
 
     public static boolean canSkip(StructureWorldAccess level, BlockPos origin) {
         if (IGNORE_TEMPERATURE != null && (boolean) IGNORE_TEMPERATURE.get()) return false;
-        if (!PLAIN || POSITIONAL_PRECIPITATION || level.getClass() != ChunkRegion.class || !(level instanceof RegionView view)
+        if (!PLAIN || POSITIONAL_PRECIPITATION || OTHER_BIOMES.getAsBoolean()
+                || level.getClass() != ChunkRegion.class || !(level instanceof RegionView view)
                 || (origin.getClass() != BlockPos.class && origin.getClass() != BlockPos.Mutable.class)
                 || ((origin.getX() | origin.getZ()) & 15) != 0) return false;
         ChunkRegion world = (ChunkRegion) level;

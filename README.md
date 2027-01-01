@@ -63,6 +63,20 @@ These runs warmed up on 6,161 chunks and timed the next 24,947, including the fi
 
 - With Distant Horizons 3.5.0 and at least one player online, singleplayer included, Chunky runs at the speed Distant Horizons builds LODs, roughly 800 to 900 chunks per second on the machine above. Going faster would leave holes in the LODs. On an empty server Chunky runs at full speed and the LODs are built afterwards.
 
+### Mods that switch some optimizations off
+
+Some mods change the same generation code. Overclocked then leaves the parts they touch to the original code and prints a frame titled "optimizations suspended" at startup. You don't have to remove anything: the world generates as it should, only slower. The last column is a rough estimate from earlier measurements of each part, not a benchmark with these mods.
+
+| Mod | What is switched off | Generation slower by about |
+|---|---|---:|
+| Tectonic | aquifers, because it moves the lava level | up to 2.5% |
+| Flowing Fluids | part of feature placement, sculk, snow | 2 to 3%, up to 9% in biomes with sculk |
+| Lomka | most of the surface, region, ore and sculk work | a third |
+| Chunksmith, Forge Ender Tech | the autosave shortcut | close to nothing |
+| Structure Layout Optimizer | the jigsaw shortcut | close to nothing |
+
+If you see the frame with another mod, please [open an issue](https://github.com/FurryMileon/chunkgen-overclocked/issues) and paste it.
+
 ## More
 
 [Tested mods and how to build](docs/compatibility.md)

@@ -24,11 +24,15 @@ package com.ishland.c2me.base.common.util;
 import io.github.furrymileon.overclocked.Suspensions;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.BlockState;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.util.collection.EmptyPaletteStorage;
 import net.minecraft.util.collection.PackedIntegerArray;
+import net.minecraft.util.shape.ArrayVoxelShape;
+import net.minecraft.util.shape.SimpleVoxelShape;
 import net.minecraft.world.BlockQueries;
 import net.minecraft.world.chunk.ChunkNibbleArray;
 import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.world.chunk.Palette;
 import net.minecraft.world.chunk.PaletteProvider;
 import net.minecraft.world.chunk.PalettedContainer;
 import net.minecraft.world.chunk.ProtoChunk;
@@ -41,6 +45,8 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -55,6 +61,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 public final class WorldgenMixins {
@@ -63,8 +71,8 @@ public final class WorldgenMixins {
     private static final String NAMES = "c2me-worldgen-names.tsv";
 
     private record Changes(Map<String, Set<String>> methods, Map<String, Set<String>> bodies, Map<String, Set<String>> fast,
-                           Set<String> validatingWriters) {}
-    private enum Scope { ALL, BODY, FAST, CACHE }
+                           Set<String> validatingWriters, Map<String, Set<String>> conditional) {}
+    private enum Scope { ALL, BODY, FAST, CACHE, IDLE }
 
     private static final ClassValue<Changes> CHANGES = new ClassValue<>() {
         @Override
@@ -177,6 +185,75 @@ public final class WorldgenMixins {
 
     public static boolean unmodifiedForCaching(Class<?> type, String method, String[] methods, String group) {
         return check(type, WorldgenMixins::allowed, Scope.CACHE, method, methods, group);
+    }
+
+    /** For shapes that generation made itself. Entity collisions and shapes of other mods don't take part. */
+    public static boolean unmodifiedShapeJoins(Class<?> shapes) {
+        return unmodifiedShapeJoins(shapes, null);
+    }
+
+    public static boolean unmodifiedShapeJoins(Class<?> shapes, String group) {
+        final MixinObserver.Observed observed = MixinObserver.get(shapes);
+        final Set<String> unrelated = new HashSet<>();
+        if (observed != null) {
+            observed.forOwnObjects().forEach((mixin, types) -> {
+                if (types.stream().noneMatch(WorldgenMixins::markedAsShape)) unrelated.add(mixin);
+            });
+        }
+        return check(shapes, name -> allowed(name) || unrelated.contains(name), null, Scope.ALL, Set.of("collide"), group);
+    }
+
+    /** A mod can add its own interface to the game's shapes. */
+    private static boolean markedAsShape(String type) {
+        try {
+            final Class<?> own = Class.forName(type, false, WorldgenMixins.class.getClassLoader());
+            return own.isAssignableFrom(ArrayVoxelShape.class) || own.isAssignableFrom(SimpleVoxelShape.class);
+        } catch (ClassNotFoundException | LinkageError unavailable) {
+            return true;
+        }
+    }
+
+    private static final Map<Class<?>, Set<String>> CONDITIONS = new ConcurrentHashMap<>();
+
+    // Handlers that wait for a condition of their own may stay. The caller asks activity() before every use.
+    public static boolean unmodifiedWhileIdle(Class<?> type, String method, String... methods) {
+        return unmodifiedWhileIdle(type, method, methods, null);
+    }
+
+    public static boolean unmodifiedWhileIdle(Class<?> type, String method, String[] methods, String group) {
+        final MixinObserver.Observed observed = MixinObserver.get(type);
+        final Set<String> names = new HashSet<>();
+        if (!runtimeNames(type, method, names)) return false;
+        for (String other : methods) if (!runtimeNames(type, other, names)) return false;
+        if (observed != null) {
+            final Set<String> conditions = CONDITIONS.computeIfAbsent(type, _ -> ConcurrentHashMap.newKeySet());
+            for (String name : names) conditions.addAll(observed.conditions().getOrDefault(name, Set.of()));
+        }
+        return check(type, WorldgenMixins::allowed, Scope.IDLE, method, methods, group);
+    }
+
+    /** Whether a handler that {@link #unmodifiedWhileIdle} let pass before would act now. */
+    public static BooleanSupplier activity(Class<?> type) {
+        final Set<String> relevant = CONDITIONS.getOrDefault(type, Set.of());
+        if (relevant.isEmpty()) return () -> false;
+        final List<MethodHandle> conditions = new ArrayList<>();
+        try {
+            for (String name : relevant) {
+                conditions.add(MethodHandles.publicLookup().findStatic(type, name, MethodType.methodType(boolean.class)));
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        return () -> {
+            try {
+                for (MethodHandle condition : conditions) if ((boolean) condition.invokeExact()) return true;
+                return false;
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable e) {
+                throw new IllegalStateException(e);
+            }
+        };
     }
 
     public static boolean unmodifiedExcept(Predicate<String> compatible, Class<?> type, String method, String... methods) {
@@ -308,7 +385,7 @@ public final class WorldgenMixins {
         boolean unmodified = true;
         final Changes changes = CHANGES.get(type);
         var selected = switch (scope) {
-            case ALL, CACHE -> changes.methods();
+            case ALL, CACHE, IDLE -> changes.methods();
             case BODY -> changes.bodies();
             case FAST -> changes.fast();
         };
@@ -321,6 +398,9 @@ public final class WorldgenMixins {
                 changed.removeAll(excluded);
             }
             changed.removeAll(harmless(mixin));
+            if (names == null) changed.removeAll(outsideGeneration(type));
+            if (scope == Scope.IDLE && changed.removeAll(changes.conditional().getOrDefault(mixin, Set.of()))
+                    && group != null) Suspensions.foreignHook(group, mixin);
             // Disk packing and palette reads don't replace the packet writer.
             if (scope == Scope.ALL && names == null && changes.validatingWriters().contains(mixin)
                     && changed.remove("write") && group != null) Suspensions.foreignHook(group, mixin);
@@ -334,13 +414,21 @@ public final class WorldgenMixins {
         return unmodified;
     }
 
+    /** Generation reads no packets and binds no registry entries. */
+    private static Set<String> outsideGeneration(Class<?> type) {
+        if (Palette.class.isAssignableFrom(type)) return Set.of("read");
+        return type == RegistryEntry.Reference.class ? Set.of("bindComponents") : Set.of();
+    }
+
     private static Changes changes(Class<?> type) {
         try {
             final MixinObserver.Observed observed = MixinObserver.get(type);
             final Map<String, Set<String>> changes = new HashMap<>();
             final Map<String, Set<String>> bodies = new HashMap<>();
             final Map<String, Set<String>> fast = new HashMap<>();
+            final Map<String, Set<String>> conditional = new HashMap<>();
             if (observed != null) {
+                observed.conditional().forEach((mixin, names) -> conditional.put(mixin, new TreeSet<>(names)));
                 observed.changed().forEach((mixin, names) -> changes.put(mixin, new TreeSet<>(names)));
                 observed.inside().forEach((mixin, names) -> bodies.put(mixin, new TreeSet<>(names)));
                 observed.fast().forEach((mixin, names) -> fast.put(mixin, new TreeSet<>(names)));
@@ -355,16 +443,17 @@ public final class WorldgenMixins {
                     bodies.put(name, Set.of(EVERYTHING));
                     fast.put(name, Set.of(EVERYTHING));
                 } else if (!observed.replaced().contains(key(method)) && declares(original, method)) {
+                    conditional.getOrDefault(name, new TreeSet<>()).remove(method.getName());
                     changes.computeIfAbsent(name, _ -> new TreeSet<>()).add(method.getName());
                     bodies.computeIfAbsent(name, _ -> new TreeSet<>()).add(method.getName());
                     fast.computeIfAbsent(name, _ -> new TreeSet<>()).add(method.getName());
                 }
             }
             if (observed != null) addedDefaults(type, observed, original, changes, bodies, fast);
-            return new Changes(changes, bodies, fast, observed == null ? Set.of() : observed.validatingWriters());
+            return new Changes(changes, bodies, fast, observed == null ? Set.of() : observed.validatingWriters(), conditional);
         } catch (LinkageError | TypeNotPresentException unavailable) {
             final Map<String, Set<String>> everything = Map.of(type.getName(), Set.of(EVERYTHING));
-            return new Changes(everything, everything, everything, Set.of());
+            return new Changes(everything, everything, everything, Set.of(), Map.of());
         }
     }
 
@@ -554,6 +643,7 @@ public final class WorldgenMixins {
             case "net.caffeinemc.mods.lithium.mixin.math.sine_lut.MthMixin" -> Set.of("sin", "cos");
             case "net.caffeinemc.mods.lithium.mixin.block.flatten_states.FluidStateMixin" -> Set.of("isEmpty");
             case "net.caffeinemc.mods.lithium.mixin.world.temperature_cache.BiomeMixin" -> Set.of("getTemperature");
+            case "net.caffeinemc.mods.lithium.mixin.world.chunk_ticking.spread_ice.BiomeMixin" -> Set.of("shouldFreeze");
             case "net.caffeinemc.mods.lithium.mixin.alloc.nbt.CompoundTagMixin" -> Set.of("<init>", "copy", "shallowCopy");
             case "malte0811.ferritecore.mixin.fastmap.FastMapStateHolderMixin" -> Set.of("setValueInternal");
             case "malte0811.ferritecore.mixin.accessors.DiscreteVSAccess" -> Set.of("getXSize", "getYSize", "getZSize");

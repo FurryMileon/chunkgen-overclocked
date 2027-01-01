@@ -59,8 +59,8 @@ public final class ColumnFill {
             "getTopYInclusive", "getSection", "getSectionArray", "getSectionIndex", "getBottomSectionCoord")
             & SectionWrites.SUPPORTED
             & WorldgenMixins.unmodified(ChunkSection.class, "getBlockStateContainer")
-            & WorldgenMixins.unmodified(PalettedContainer.class, "swap", "swapUnsafe", "lock", "unlock")
-            & WorldgenMixins.unmodified(BlockState.class, "isAir", "hasRandomTicks", "getFluidState")
+            & WorldgenMixins.unmodified(PalettedContainer.class, "swap", "swapUnsafe")
+            & WorldgenMixins.unmodified(BlockState.class, "isAir", "getFluidState")
             & WorldgenMixins.unmodified(FluidState.class, "isEmpty", "hasRandomTicks")
             & WorldgenMixins.unmodified(PalettedContainer.Data.class, ArrayPalette.class, PackedIntegerArray.class)
             & WorldgenMixins.unmodified(PaletteProvider.class.getNestMembers())

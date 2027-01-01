@@ -56,6 +56,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 public final class CaveReach {
     private static final int RADIUS = 8;
@@ -84,7 +85,8 @@ public final class CaveReach {
             & WorldgenMixins.unmodified(Carver.class, "canCarveBranch", "carveRegion", "getBranchFactor")
             & WorldgenMixins.unmodified(Random.class, "createLocal")
             & WorldgenMixins.unmodified(LocalRandom.class, "nextFloat", "nextInt", "nextLong")
-            & WorldgenMixins.unmodified(MathHelper.class, "sin", "cos", "floor", "nextBetween", "abs")
+            & WorldgenMixins.unmodified(MathHelper.class, "floor", "nextBetween", "abs")
+            & WorldgenMixins.unmodifiedWhileIdle(MathHelper.class, "sin", "cos")
             & WorldgenMixins.unmodified(ChunkPos.class, "getOffsetX", "getOffsetZ", "getCenterX", "getCenterZ")
             & WorldgenMixins.unmodified(YOffset.class, YOffset.Context.class, CarvingMask.class)
             & WorldgenMixins.unmodified(ChunkRandom.class, "nextInt", "nextFloat", "nextLong")
@@ -101,6 +103,7 @@ public final class CaveReach {
             & WorldgenMixins.unmodified(BiasedToBottomHeightProvider.class, "get")
             & WorldgenMixins.unmodified(VeryBiasedToBottomHeightProvider.class, "get")
             & WorldgenMixins.unmodified(TrapezoidHeightProvider.class, "get");
+    private static final BooleanSupplier OTHER_MATH = WorldgenMixins.activity(MathHelper.class);
 
     private static final class Tunnel {
         final Tunnel parent;
@@ -216,7 +219,8 @@ public final class CaveReach {
     public boolean replay(YOffset.Context context, Random random, ChunkPos target, ChunkPos source,
                           Carvable mask, Operation<Boolean> carve) {
         int dx = target.x() - source.x(), dz = target.z() - source.z();
-        if (this.starts == null || random.getClass() != ChunkRandom.class || mask.getClass() != CarvingMask.class
+        if (this.starts == null || OTHER_MATH.getAsBoolean()
+                || random.getClass() != ChunkRandom.class || mask.getClass() != CarvingMask.class
                 || dx < -RADIUS || dx > RADIUS || dz < -RADIUS || dz > RADIUS) return false;
         ChunkRandomAccess counted = (ChunkRandomAccess) random;
         Random base = counted.c2me$baseRandom();
@@ -230,6 +234,11 @@ public final class CaveReach {
             int draws = counted.c2me$sampleCount();
             Survey survey = new Survey(source);
             carve.call(context, random, target, source, survey);
+            if (OTHER_MATH.getAsBoolean()) {
+                setSeed(base, seed);
+                counted.c2me$setSampleCount(draws);
+                return false;
+            }
             result = new Result(survey, seed(base), counted.c2me$sampleCount() - draws);
             if (this.starts.size() >= MAX_STARTS) this.starts.clear();
             this.starts.put(start, result);

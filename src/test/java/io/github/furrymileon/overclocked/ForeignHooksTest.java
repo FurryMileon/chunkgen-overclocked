@@ -226,6 +226,71 @@ public class ForeignHooksTest {
         }
     }
 
+    public static boolean oldServer;
+
+    @Test void aHandlerIsConditionalOnlyWhenItDoesNothingOtherwise() throws Exception {
+        for (var shape : List.of("when", "unless", "argument", "else", "before", "changes")) {
+            var fixture = new Fixture("run");
+            var handler = fixture.foreign("handler$version", "(I" + CALLBACK + ")V");
+            var end = new LabelNode();
+            if (shape.equals("before")) handler.visitMethodInsn(INVOKESTATIC, TEST, "count", "()V", false);
+            if (shape.equals("argument")) handler.visitVarInsn(ILOAD, 0);
+            else if (shape.equals("changes")) {
+                handler.visitFieldInsn(GETSTATIC, TEST, "flag", "Ljava/util/concurrent/atomic/AtomicBoolean;");
+                handler.visitInsn(ICONST_0);
+                handler.visitMethodInsn(INVOKEVIRTUAL, "java/util/concurrent/atomic/AtomicBoolean", "getAndSet", "(Z)Z", false);
+            }
+            else handler.visitFieldInsn(GETSTATIC, TEST, "oldServer", "Z");
+            handler.visitJumpInsn(shape.equals("unless") ? IFNE : IFEQ, end.getLabel());
+            fixture.setResult(handler, 1, 4);
+            handler.visitInsn(RETURN);
+            handler.visitLabel(end.getLabel());
+            if (shape.equals("else")) fixture.note(handler, "else", 0);
+            handler.visitInsn(RETURN);
+            fixture.target.visitVarInsn(ILOAD, 1);
+            fixture.target.visitInsn(IRETURN);
+
+            var conditions = ForeignHooks.conditions(fixture.owner, fixture.merged);
+            boolean conditional = shape.equals("when") || shape.equals("unless");
+            assertEquals(conditional ? java.util.Set.of(handler.name + handler.desc) : java.util.Set.of(), conditions.keySet(), shape);
+            if (!conditional) continue;
+            var condition = conditions.values().iterator().next();
+            fixture.owner.methods.add(condition);
+            var active = fixture.load().getDeclaringClass().getMethod(condition.name);
+            for (boolean old : List.of(true, false)) {
+                oldServer = old;
+                assertEquals(shape.equals("when") == old, active.invoke(null), shape);
+            }
+        }
+    }
+
+    @Test void aHandlerForItsOwnObjectsMustNotActOnTheGames() {
+        for (var shape : List.of("own", "either", "helper", "game", "before", "other handler")) {
+            var fixture = new Fixture("run");
+            var handler = fixture.foreign("handler$shape", "(Ljava/lang/Object;Ljava/lang/Object;" + CALLBACK + ")V");
+            var body = new LabelNode();
+            if (shape.equals("before")) handler.visitMethodInsn(INVOKESTATIC, TEST, "count", "()V", false);
+            for (int arg = 0; arg < (shape.equals("either") ? 2 : 1); arg++) {
+                handler.visitVarInsn(ALOAD, arg);
+                handler.visitTypeInsn(INSTANCEOF, shape.equals("game") ? "net/minecraft/world/phys/shapes/CubeVoxelShape" : "example/OwnShape");
+                handler.visitJumpInsn(IFNE, body.getLabel());
+            }
+            handler.visitInsn(RETURN);
+            handler.visitLabel(body.getLabel());
+            fixture.setResult(handler, 2, 4);
+            handler.visitInsn(RETURN);
+            if (shape.equals("other handler") || shape.equals("helper")) {
+                var other = fixture.foreign("intersects", "()V");
+                other.access = ACC_PRIVATE | ACC_STATIC;
+                other.visitInsn(RETURN);
+                if (shape.equals("other handler")) fixture.call(fixture.target, other);
+            }
+            assertEquals(List.of("own", "either", "helper").contains(shape)
+                            ? Map.of("example.ForeignMixin", java.util.Set.of("example.OwnShape")) : Map.of(),
+                    ForeignHooks.forOwnObjects(fixture.owner, fixture.merged), shape);
+        }
+    }
+
     @Test void aWrapperIsInertOnlyWhenItReturnsTheOriginalResult() throws Exception {
         var node = new ClassNode();
         new ClassReader(Wrappers.class.getName()).accept(node, 0);

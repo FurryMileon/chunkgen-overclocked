@@ -4,6 +4,7 @@ import org.objectweb.asm.Handle;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.IntInsnNode;
@@ -146,6 +147,110 @@ public final class ForeignHooks {
         }
         result.removeAll(live);
         return result;
+    }
+
+    /**
+     * Handlers of other mods that do nothing until a condition of their own holds, such as being connected to an old
+     * server. The condition uses no argument of the handler, so it is copied into a method that tells whether it holds.
+     */
+    public static Map<String, MethodNode> conditions(ClassNode owner, Map<String, String> merged) {
+        Map<String, MethodNode> result = new HashMap<>();
+        for (var method : owner.methods) {
+            if (!method.name.startsWith("handler$") || !foreign(merged.get(key(method)))) continue;
+            var condition = condition(method);
+            if (condition == null) continue;
+            var copy = new MethodNode(ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, "overclocked$condition$" + result.size(),
+                    "()Z", null, null);
+            copy.instructions.add(condition);
+            copy.maxStack = method.maxStack + 1;
+            result.put(key(method), copy);
+        }
+        return result;
+    }
+
+    /**
+     * Mixins whose handlers all return at once unless an argument is an object of a class that is not the game's,
+     * with the names of these classes.
+     */
+    public static Map<String, Set<String>> forOwnObjects(ClassNode owner, Map<String, String> merged) {
+        Map<String, Set<String>> result = new HashMap<>();
+        Set<String> other = new HashSet<>(), called = new HashSet<>();
+        for (var method : owner.methods) {
+            if (foreign(merged.get(key(method)))) continue;
+            for (var instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && owner.name.equals(call.owner)) called.add(key(call));
+                else if (instruction instanceof InvokeDynamicInsnNode dynamic) {
+                    for (Object arg : dynamic.bsmArgs) {
+                        if (arg instanceof Handle handle && owner.name.equals(handle.getOwner())) called.add(handle.getName() + handle.getDesc());
+                    }
+                }
+            }
+        }
+        for (var method : owner.methods) {
+            String origin = merged.get(key(method));
+            if (!foreign(origin)) continue;
+            Set<String> types = new HashSet<>();
+            if (method.name.startsWith("handler$") && needsOwnObject(method, types)) {
+                result.computeIfAbsent(origin, _ -> new HashSet<>()).addAll(types);
+            }
+            // A private helper of the handlers changes nothing by itself.
+            else if ((method.access & ACC_PRIVATE) == 0 || called.contains(key(method))) other.add(origin);
+        }
+        result.keySet().removeAll(other);
+        return result;
+    }
+
+    private static boolean needsOwnObject(MethodNode handler, Set<String> types) {
+        if (!handler.desc.endsWith(")V") || !handler.tryCatchBlocks.isEmpty()) return false;
+        var next = executable(handler.instructions.getFirst());
+        boolean tested = false;
+        while (next != null && next.getOpcode() == ALOAD) {
+            if (!(executable(next.getNext()) instanceof TypeInsnNode test) || test.getOpcode() != INSTANCEOF
+                    || test.desc.startsWith("net/minecraft/") || test.desc.startsWith("com/mojang/") || test.desc.startsWith("java/")
+                    || !(executable(test.getNext()) instanceof JumpInsnNode jump)) return false;
+            types.add(test.desc.replace('/', '.'));
+            if (jump.getOpcode() == IFEQ) {
+                var skipped = executable(jump.label);
+                return skipped != null && skipped.getOpcode() == RETURN;
+            }
+            if (jump.getOpcode() != IFNE) return false;
+            tested = true;
+            next = executable(jump.getNext());
+        }
+        return tested && next != null && next.getOpcode() == RETURN;
+    }
+
+    /** What a condition may ask of Java itself. Anything else could change what it reads. */
+    private static final Set<String> QUERIES = Set.of("get", "getAsBoolean", "getPlain", "getOpaque", "getAcquire",
+            "booleanValue", "currentThread", "isEmpty", "isPresent");
+
+    private static boolean reads(MethodInsnNode call) {
+        return !call.desc.endsWith(")V") && (!call.owner.startsWith("java/") || call.desc.startsWith("()") && QUERIES.contains(call.name));
+    }
+
+    private static InsnList condition(MethodNode handler) {
+        if (!handler.desc.endsWith(")V") || !handler.tryCatchBlocks.isEmpty()) return null;
+        var condition = new InsnList();
+        boolean bool = false;
+        for (var i = executable(handler.instructions.getFirst()); i != null; i = executable(i.getNext())) {
+            int op = i.getOpcode();
+            if (i instanceof JumpInsnNode jump) {
+                var skipped = executable(jump.label);
+                if (!bool || op != IFEQ && op != IFNE || skipped == null || skipped.getOpcode() != RETURN) return null;
+                if (op == IFNE) {
+                    condition.add(new InsnNode(ICONST_1));
+                    condition.add(new InsnNode(IXOR));
+                }
+                condition.add(new InsnNode(IRETURN));
+                return condition;
+            }
+            if (i instanceof MethodInsnNode call && op != INVOKESPECIAL && reads(call)) bool = call.desc.endsWith(")Z");
+            else if (i instanceof FieldInsnNode field && (op == GETSTATIC || op == GETFIELD)) bool = field.desc.equals("Z");
+            else if (op >= ACONST_NULL && op <= LDC || op == CHECKCAST) bool = false;
+            else return null;
+            condition.add(i.clone(Map.of()));
+        }
+        return null;
     }
 
     private static boolean foreign(String origin) {

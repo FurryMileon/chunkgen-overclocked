@@ -52,10 +52,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class MixinObserver implements IExtension {
     record Observed(Map<String, Set<String>> changed, Map<String, Set<String>> inside, Map<String, Set<String>> fast,
                     Set<String> replaced, Set<String> interfaces, Map<String, OperationHooks.Plan> operations,
-                    Set<String> validatingWriters, Set<String> sectionWatchers) {}
+                    Set<String> validatingWriters, Set<String> sectionWatchers,
+                    Map<String, Set<String>> conditional, Map<String, Set<String>> conditions,
+                    Map<String, Set<String>> forOwnObjects) {}
 
     private static final String PALETTE_PACKAGE = "net/minecraft/world/level/chunk/";
     private static final String SECTION = PALETTE_PACKAGE + "LevelChunkSection";
+    private static final String SHAPES = "net/minecraft/world/phys/shapes/Shapes";
+    private static final Set<String> CONDITIONAL = Set.of("net/minecraft/util/Mth", "net/minecraft/world/level/biome/Biome");
     private static final String PALETTE_WRITE = "write(Lnet/minecraft/network/FriendlyByteBuf;Lnet/minecraft/core/IdMap;)V";
     private static final String ID_LOOKUP = "Lnet/minecraft/core/IdMap;getId(Ljava/lang/Object;)I";
 
@@ -153,6 +157,8 @@ public final class MixinObserver implements IExtension {
             String root = key.substring(0, wrapper) + key.substring(key.indexOf('('));
             if (original.synthetic().containsKey(root) && !kept.containsKey(root)) wrappedEntries.add(root);
         }
+        final Map<String, MethodNode> conditions = CONDITIONAL.contains(node.name) ? ForeignHooks.conditions(node, merged) : Map.of();
+        final Map<String, Set<String>> conditional = new HashMap<>();
         final Set<String> replaced = new HashSet<>();
         for (MethodNode method : node.methods) {
             final String key = method.name + method.desc;
@@ -166,15 +172,32 @@ public final class MixinObserver implements IExtension {
                 fast.computeIfAbsent(mixin, _ -> new TreeSet<>()).add(method.name);
                 if (synthetic == null || !synthetic) continue;
             }
+            if (conditions.containsKey(key)) continue;
             addCallers(new Reached(key, isWrapper(method.name), false), mixin, callers, original.synthetic(),
                     changed, inside, fast, kept, wrappedEntries);
         }
+        final Map<String, Set<String>> conditionsOf = new HashMap<>();
+        conditions.forEach((key, condition) -> {
+            final Map<String, Set<String>> reached = new HashMap<>();
+            addCallers(new Reached(key, false, false), merged.get(key), callers, original.synthetic(),
+                    reached, new HashMap<>(), new HashMap<>(), kept, wrappedEntries);
+            reached.forEach((mixin, names) -> {
+                conditional.computeIfAbsent(mixin, _ -> new TreeSet<>()).addAll(names);
+                for (String target : names) conditionsOf.computeIfAbsent(target, _ -> new TreeSet<>()).add(condition.name);
+            });
+            node.methods.add(condition);
+        });
+        conditional.forEach((mixin, names) -> {
+            names.removeAll(changed.getOrDefault(mixin, Set.of()));
+            for (var changes : List.of(changed, inside, fast)) changes.computeIfAbsent(mixin, _ -> new TreeSet<>()).addAll(names);
+        });
 
         final Set<String> interfaces = new HashSet<>(original.interfaces().size() * 2);
         for (String type : original.interfaces()) interfaces.add(type.replace('/', '.'));
         OBSERVED.put(node.name.replace('/', '.'), new Observed(changed, inside, fast, replaced, interfaces,
                 OperationHooks.inspect(node, merged), validatingWriters(node, merged, original.paletteCalls()),
-                node.name.equals(SECTION) ? ForeignHooks.watchers(node, merged, "setBlockState", "recalcBlockCounts") : Set.of()));
+                node.name.equals(SECTION) ? ForeignHooks.watchers(node, merged, "setBlockState", "recalcBlockCounts") : Set.of(),
+                conditional, conditionsOf, node.name.equals(SHAPES) ? ForeignHooks.forOwnObjects(node, merged) : Map.of()));
     }
 
     private static Set<String> validatingWriters(ClassNode node, Map<String, String> merged, List<String> original) {
